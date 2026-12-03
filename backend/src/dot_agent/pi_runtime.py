@@ -1,0 +1,147 @@
+"""Agent runtime backed by the Node/Pi engine, driven by the Python shell."""
+
+from __future__ import annotations
+
+import logging
+
+from dot_agent.agent import AgentOrigin, AgentRuntime
+from dot_agent.config import Settings
+from dot_agent.connection import Connection, DeviceState
+from dot_agent.llm import AgentMode, LLMClient, LLMError, ModelChoice
+from dot_agent.memory import MemoryStore, TaskRecord
+from dot_agent.pi_client import PiEngineClient, PiEngineError
+from dot_agent.protocol import UserMessageData, new_message_id
+from dot_agent.scheduler import TaskScheduler
+
+logger = logging.getLogger(__name__)
+
+
+class PiAgentRuntime(AgentRuntime):
+    """Reuse the Python shell's context/approval plumbing, delegate the loop to Pi."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        llm: LLMClient,
+        memory: MemoryStore,
+        scheduler: TaskScheduler,
+        pi_engine: PiEngineClient,
+    ) -> None:
+        super().__init__(settings, llm, memory, scheduler)
+        self.pi = pi_engine
+
+    async def _react_loop(
+        self,
+        connection: Connection,
+        state: DeviceState,
+        message: UserMessageData,
+        turn_id: str,
+        origin: AgentOrigin,
+    ) -> None:
+        state.last_action_signature = None
+        state.input_text_signatures.clear()
+
+        choice = self.router.choose(message.text, has_ui=state.screen is not None)
+        logger.info(
+            "pi agent mode=%s model=%s reason=%s device=%s origin=%s",
+            choice.mode,
+            choice.model,
+            choice.reason,
+            state.device_id,
+            origin,
+        )
+        system_prompt = await self._pi_system_prompt(state, message, origin)
+        payload = {
+            "request_id": new_message_id("pi"),
+            "device_id": state.device_id,
+            "turn_id": turn_id,
+            "mode": choice.mode.value,
+            "model": choice.model,
+            "thinking_level": (
+                self.settings.fast_reasoning_effort
+                if choice.mode is AgentMode.FAST
+                else self.settings.reasoning_effort
+            ),
+            "system_prompt": system_prompt,
+            "user_text": message.text,
+            "policy": {
+                "mobile_ui": self.settings.enable_mobile_ui_control,
+                "read_only": origin == "scheduled_routine"
+                and self.settings.scheduler_read_only,
+                "origin": origin,
+            },
+            "bridge_url": self.settings.pi_bridge_url,
+            "bridge_token": self.pi.token,
+            "timeout_ms": int(self.settings.pi_engine_request_timeout_s * 1000),
+        }
+        try:
+            result = await self.pi.run(payload)
+        except PiEngineError as exc:
+            raise LLMError(f"Pi engine unavailable: {exc}", retryable=True) from exc
+
+        text = str(result.get("text") or "").strip()
+        if not text:
+            text = "我暂时没能生成回复，请换一种说法再试。"
+        await self._safe_reply(
+            connection,
+            state.device_id,
+            text,
+            choice.mode,
+            message.client_msg_id,
+            "stop",
+        )
+
+    async def _pi_system_prompt(
+        self, state: DeviceState, message: UserMessageData, origin: AgentOrigin
+    ) -> str:
+        base = await self._build_system_prompt(state, origin)
+        recent = await self.memory.recent_messages(state.device_id, limit=12)
+        if (
+            recent
+            and recent[-1].role == "user"
+            and recent[-1].content.strip() == message.text.strip()
+        ):
+            recent = recent[:-1]
+        if recent:
+            history = "\n".join(
+                f"{item.role}: {item.content[:1000]}" for item in recent[-10:]
+            )
+            base += f"\n\n最近对话（仅作上下文，不要重复）：\n{history}"
+        return base
+
+    async def run_scheduled_routine(
+        self, task: TaskRecord, origin: AgentOrigin = "scheduled_routine"
+    ) -> str:
+        if origin != "scheduled_routine":
+            logger.warning(
+                "Pi run_scheduled_routine origin=%s overridden to scheduled_routine", origin
+            )
+        origin = "scheduled_routine"
+        fallback = f"⏰ {task.name}：{task.prompt}"
+        choice = ModelChoice(AgentMode.REASONING, self.settings.reasoning_model, "定时简报")
+        system_prompt = await self._routine_system_prompt(task)
+        payload = {
+            "request_id": new_message_id("pi-routine"),
+            "device_id": task.device_id,
+            "turn_id": new_message_id("routine"),
+            "mode": choice.mode.value,
+            "model": choice.model,
+            "thinking_level": self.settings.reasoning_effort,
+            "system_prompt": system_prompt,
+            "user_text": "请根据以上任务生成一条简洁的中文简报。",
+            "policy": {
+                "mobile_ui": False,
+                "read_only": self.settings.scheduler_read_only,
+                "origin": origin,
+            },
+            "bridge_url": self.settings.pi_bridge_url,
+            "bridge_token": self.pi.token,
+            "timeout_ms": int(self.settings.pi_engine_request_timeout_s * 1000),
+        }
+        try:
+            result = await self.pi.run(payload)
+        except PiEngineError:
+            logger.warning("Pi routine generation failed; using fallback", exc_info=True)
+            return fallback[: self._proactive_limit()]
+        text = str(result.get("text") or "").strip()
+        return (text or fallback)[: self._proactive_limit()]

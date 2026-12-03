@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -50,6 +51,18 @@ class Settings(BaseSettings):
     reasoning_effort: str = "high"
     max_react_steps: int = 6
     max_actions_per_run: int = 8
+
+    # Agent engine: "python" keeps the legacy in-process loop; "pi" delegates
+    # the loop to the Node/Pi engine while Python keeps the shell.
+    agent_engine: Literal["python", "pi"] = "python"
+    pi_engine_url: str = "http://127.0.0.1:8788"
+    pi_engine_autostart: bool = True
+    pi_engine_dir: Path = Path("pi_engine")
+    pi_engine_node: str = "node"
+    pi_engine_token: str = ""
+    pi_engine_startup_timeout_s: float = 30.0
+    pi_engine_request_timeout_s: float = 150.0
+    pi_bridge_url: str = "http://127.0.0.1:8787/internal/pi/tool"
 
     heartbeat_interval_s: float = 25.0
     heartbeat_timeout_s: float = 70.0
