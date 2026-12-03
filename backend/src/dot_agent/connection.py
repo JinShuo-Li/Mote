@@ -286,7 +286,10 @@ class ConnectionManager:
         if old is not None and old is not connection and not old.closed:
             asyncio.create_task(old.close(4001, "replaced by a new connection"))
 
-        resume_required = hello.last_received_seq < state.oldest_seq - 1
+        resume_required = (
+            hello.last_received_seq > state.seq
+            or hello.last_received_seq < state.oldest_seq - 1
+        )
         hello_data = {
             "session_id": state.session_id,
             "server_version": __version__,

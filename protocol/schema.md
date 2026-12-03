@@ -64,6 +64,8 @@
 - 客户端重连后在 `hello.data.last_received_seq` 上报已处理的最大序号。
 - 服务端补发 `seq > last_received_seq` 的消息。
 - 若客户端上报的序号早于服务端最旧缓存，`server_hello.data.resume_required` 为 `true`，表示中间消息已丢失；客户端应提示用户或重新拉取会话摘要。
+- 若客户端上报的序号大于服务端当前 `last_seq`（例如 Pi 重启后服务端序号重置），`resume_required` 同样为 `true`，客户端必须重置本地序号基线。
+- 客户端应保存 `server_hello.data.session_id`；会话 ID 变化时，即使 `resume_required` 为 `false`，也应重置本地序号基线并丢弃旧的待 ACK 状态。
 - 客户端处理持久消息并完成 UI 呈现后，发送 `client_ack`；服务端据此清理 outbox。
 
 ### 2.4 关闭码

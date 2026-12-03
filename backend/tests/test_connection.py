@@ -55,6 +55,17 @@ async def test_offline_proactive_push_replays_on_connect(settings):
     await manager.unbind(conn)
 
 
+async def test_resume_required_after_server_restart(settings):
+    manager = ConnectionManager(settings)
+    ws = FakeWebSocket()
+    conn = Connection(ws, settings, manager)
+    await manager.bind(conn, HelloData(device_id="dev", last_received_seq=42))
+    hello = ws.sent[0]
+    assert hello["type"] == "server_hello"
+    assert hello["data"]["resume_required"] is True
+    await manager.unbind(conn)
+
+
 async def test_action_roundtrip(settings):
     manager = ConnectionManager(settings)
     ws = FakeWebSocket()
