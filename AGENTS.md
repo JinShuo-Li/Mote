@@ -54,3 +54,21 @@ git push origin main
 * Before finishing any task, review `STATUS.md`. Whenever a task changes user-visible features, protocol behavior, security posture, test/verification results, or deployment state, update `STATUS.md` in the same task with accurate, dated information.
 * Clearly distinguish **implemented**, **verified**, **deployed**, and **planned** work. Never describe planned capabilities as completed, and never use this document as a substitute for `protocol/schema.md` or backend configuration references.
 * Keep the document free of API keys, authentication tokens, `.env` contents, persistent device IDs, and other secrets or personal information.
+
+## 5. Local Android Debugging (Recommended First)
+
+* **Prefer the local `dot_phone` AVD for Android development and debugging.** Use the local emulator before deploying to the Raspberry Pi or testing on a physical phone unless the task specifically requires hardware-only behavior. Do not deploy every UI change to the Pi just to test it.
+* Use the WSL backend for the fastest local loop. From the emulator, connect to `ws://10.0.2.2:<port>/ws` (`8000` for the local development preset, `8787` for the backend default). WSL mirrored networking or localhost forwarding must allow the Windows host to reach the WSL listener.
+* Build, install, and inspect the app entirely from Windows CLI; no IDE is required:
+
+```powershell
+Start-Process 'C:\Android\Sdk\emulator\emulator.exe' -ArgumentList '-avd','dot_phone','-gpu','host'
+& 'C:\Android\Sdk\platform-tools\adb.exe' wait-for-device
+cd android
+.\gradlew.bat testDebugUnitTest assembleDebug
+& 'C:\Android\Sdk\platform-tools\adb.exe' install -r '.\app\build\outputs\apk\debug\app-debug.apk'
+& 'C:\Android\Sdk\platform-tools\adb.exe' shell am start -n 'com.dotagent.dot/.ui.MainActivity'
+```
+
+* Use `adb logcat`, the in-app redacted debug log, screenshots, and protocol tests for diagnosis. Keep production security settings unchanged during local debugging: never enable AccessibilityService, broaden permissions, or disable authentication merely to make a test pass.
+* Shut down the emulator when it is no longer needed. The AVD, APK, SDK, and local debugging state must remain outside Git.
