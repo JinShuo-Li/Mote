@@ -46,6 +46,11 @@ class DotStateStore {
     private val _visualState = MutableStateFlow(DotVisualState.IDLE)
     val visualState: StateFlow<DotVisualState> = _visualState.asStateFlow()
 
+    private val _panelVisible = MutableStateFlow(false)
+    val panelVisible: StateFlow<Boolean> = _panelVisible.asStateFlow()
+
+    private var unread = false
+
     private val _latestPush = MutableStateFlow<ProactivePushData?>(null)
     val latestPush: StateFlow<ProactivePushData?> = _latestPush.asStateFlow()
 
@@ -67,20 +72,45 @@ class DotStateStore {
 
     fun setAgentStatus(status: AgentStatusData) {
         _agentStatus.value = status
-        _visualState.value = when (status.state) {
-            "thinking", "acting", "waiting_approval" -> DotVisualState.BUSY
-            else -> if (_latestPush.value == null) DotVisualState.IDLE else DotVisualState.ATTENTION
+        _visualState.value = when {
+            status.state in BUSY_STATES -> DotVisualState.BUSY
+            unread && !_panelVisible.value -> DotVisualState.ATTENTION
+            else -> DotVisualState.IDLE
         }
+    }
+
+    fun onAgentReply(message: ChatMessage) {
+        addMessage(message)
+        markUnread()
     }
 
     fun onProactivePush(push: ProactivePushData) {
         _latestPush.value = push
-        _visualState.value = DotVisualState.ATTENTION
         addMessage(ChatMessage(id = push.messageId, text = push.text, fromUser = false, detail = push.title))
+        markUnread()
     }
 
     fun markPushRead() {
+        unread = false
         if (_agentStatus.value.state == "idle") _visualState.value = DotVisualState.IDLE
+    }
+
+    fun setPanelVisible(visible: Boolean) {
+        _panelVisible.value = visible
+        if (visible) {
+            markPushRead()
+        } else {
+            _visualState.value = when {
+                _agentStatus.value.state in BUSY_STATES -> DotVisualState.BUSY
+                unread -> DotVisualState.ATTENTION
+                else -> DotVisualState.IDLE
+            }
+        }
+    }
+
+    private fun markUnread() {
+        unread = true
+        if (!_panelVisible.value) _visualState.value = DotVisualState.ATTENTION
     }
 
     fun setVoiceDraft(text: String) {
@@ -130,5 +160,9 @@ class DotStateStore {
         _approval.value = current.copy(phase = ApprovalPhase.EXPIRED, message = message)
         addLog("审批 $requestId（$turnId）已关闭：$message")
         return true
+    }
+
+    private companion object {
+        val BUSY_STATES = setOf("thinking", "acting", "waiting_approval")
     }
 }

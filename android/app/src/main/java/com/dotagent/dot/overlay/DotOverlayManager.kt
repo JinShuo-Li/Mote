@@ -1,5 +1,8 @@
 package com.dotagent.dot.overlay
 
+import android.animation.AnimatorListenerAdapter
+import android.animation.AnimatorSet
+import android.animation.ArgbEvaluator
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -31,11 +34,15 @@ import com.dotagent.dot.state.DotVisualState
 import com.dotagent.dot.voice.VoiceInputActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -49,10 +56,15 @@ class DotOverlayManager(
     private var dotView: FrameLayout? = null
     private var dotParams: WindowManager.LayoutParams? = null
     private var dotBackground: GradientDrawable? = null
-    private var dotBadge: TextView? = null
     private var dotAnimator: ObjectAnimator? = null
     private var snapAnimator: ValueAnimator? = null
+    private var colorAnimator: ValueAnimator? = null
+    private var pulseAnimator: AnimatorSet? = null
+    private var stateJob: Job? = null
     private var panelView: LinearLayout? = null
+    private var docked = true
+    private var dockRight = true
+    private var currentDotColor = Color.rgb(56, 102, 101)
 
     init {
         scope.launch { runtime.state.visualState.collect { updateDotState(it) } }
@@ -68,7 +80,7 @@ class DotOverlayManager(
         val size = 58.dp()
         val background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(Color.rgb(56, 102, 101))
+            setColor(currentDotColor)
             setStroke(2.dp(), Color.argb(180, 255, 255, 255))
         }
         val center = TextView(service).apply {
@@ -78,26 +90,10 @@ class DotOverlayManager(
             setTextColor(Color.rgb(247, 245, 239))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val badge = TextView(service).apply {
-            text = "!"
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(163, 68, 94))
-            visibility = View.GONE
-        }
         val view = FrameLayout(service).apply {
             this.background = background
             contentDescription = "Dot，待命。拖动调整位置，点击展开面板。"
             addView(center, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            addView(
-                badge,
-                FrameLayout.LayoutParams(22.dp(), 22.dp(), Gravity.TOP or Gravity.END).apply {
-                    topMargin = (-2).dp()
-                    marginEnd = (-2).dp()
-                },
-            )
         }
         val params = WindowManager.LayoutParams(
             size,
@@ -107,7 +103,7 @@ class DotOverlayManager(
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (service.resources.displayMetrics.widthPixels - size - 12.dp()).coerceAtLeast(0)
+            x = dockedX(size, right = true)
             y = service.resources.displayMetrics.heightPixels / 3
         }
         view.setOnTouchListener(DotTouchListener(view))
@@ -116,7 +112,8 @@ class DotOverlayManager(
             dotView = view
             dotParams = params
             dotBackground = background
-            dotBadge = badge
+            docked = true
+            dockRight = true
             updateDotState(runtime.state.visualState.value)
         } catch (error: SecurityException) {
             runtime.state.addLog("悬浮球创建失败：${error.message ?: "权限不足"}")
@@ -136,6 +133,8 @@ class DotOverlayManager(
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     snapAnimator?.cancel()
+                    stateJob?.cancel()
+                    if (docked) expandForTouch(view)
                     initialX = params.x
                     initialY = params.y
                     touchX = event.rawX
@@ -168,17 +167,27 @@ class DotOverlayManager(
         }
     }
 
+    private fun expandForTouch(view: View) {
+        val params = dotParams ?: return
+        val width = service.resources.displayMetrics.widthPixels
+        params.x = if (dockRight) {
+            (width - view.width - 12.dp()).coerceAtLeast(0)
+        } else {
+            12.dp()
+        }
+        docked = false
+        windowManager.updateViewLayout(view, params)
+    }
+
     private fun snapToEdge(view: View) {
         val params = dotParams ?: return
         val width = service.resources.displayMetrics.widthPixels
-        val targetX = if (params.x + view.width / 2 < width / 2) {
-            8.dp()
-        } else {
-            (width - view.width - 8.dp()).coerceAtLeast(0)
-        }
+        dockRight = params.x + view.width / 2 >= width / 2
+        val targetX = dockedX(view.width, dockRight)
+        docked = true
         snapAnimator?.cancel()
         snapAnimator = ValueAnimator.ofInt(params.x, targetX).apply {
-            duration = 180
+            duration = 220
             addUpdateListener { animator ->
                 if (view.isAttachedToWindow) {
                     params.x = animator.animatedValue as Int
@@ -189,28 +198,69 @@ class DotOverlayManager(
         }
     }
 
+    private fun dockedX(viewWidth: Int, right: Boolean): Int {
+        val width = service.resources.displayMetrics.widthPixels
+        val peek = 22.dp()
+        return if (right) {
+            (width - peek).coerceAtLeast(0)
+        } else {
+            -(viewWidth - peek).coerceAtMost(0)
+        }
+    }
+
     private fun constrainToScreen(params: WindowManager.LayoutParams, view: View) {
         val metrics = service.resources.displayMetrics
-        params.x = params.x.coerceIn(0, (metrics.widthPixels - view.width).coerceAtLeast(0))
+        val peek = 22.dp()
+        val minX = -(view.width - peek).coerceAtMost(0)
+        val maxX = (metrics.widthPixels - peek).coerceAtLeast(0)
+        params.x = params.x.coerceIn(minX, maxX)
         params.y = params.y.coerceIn(0, (metrics.heightPixels - view.height).coerceAtLeast(0))
     }
 
     private fun updateDotState(state: DotVisualState) {
         val view = dotView ?: return
-        val color = when (state) {
-            DotVisualState.IDLE -> Color.rgb(56, 102, 101)
-            DotVisualState.BUSY -> Color.rgb(176, 123, 63)
-            DotVisualState.ATTENTION -> Color.rgb(163, 68, 94)
+        if (runtime.state.panelVisible.value) {
+            view.visibility = View.GONE
+            return
         }
-        dotBackground?.setColor(color)
-        dotBadge?.visibility = if (state == DotVisualState.ATTENTION) View.VISIBLE else View.GONE
+        view.visibility = View.VISIBLE
         view.contentDescription = when (state) {
-            DotVisualState.IDLE -> "Dot，待命呼吸。点击展开面板。"
+            DotVisualState.IDLE -> "Dot，待命。点击展开面板。"
             DotVisualState.BUSY -> "Dot，正在思考或执行。点击展开面板。"
-            DotVisualState.ATTENTION -> "Dot，收到新简报。点击展开面板。"
+            DotVisualState.ATTENTION -> "Dot，有未读消息。点击展开面板。"
         }
+        stateJob?.cancel()
+        stateJob = scope.launch {
+            when (state) {
+                DotVisualState.IDLE -> {
+                    if (!docked) dockIn(view)
+                    animateColorTo(Color.rgb(56, 102, 101))
+                }
+                DotVisualState.BUSY -> {
+                    if (docked) popOut(view)
+                    animateColorTo(Color.rgb(176, 123, 63))
+                }
+                DotVisualState.ATTENTION -> {
+                    if (docked) popOut(view)
+                    animateColorTo(Color.rgb(163, 68, 94))
+                    pulse(view)
+                    delay(6_000)
+                    if (runtime.state.visualState.value == DotVisualState.ATTENTION) dockIn(view)
+                }
+            }
+        }
+        startAlpha(state)
+    }
+
+    private fun startAlpha(state: DotVisualState) {
+        val view = dotView ?: return
         dotAnimator?.cancel()
-        dotAnimator = ObjectAnimator.ofFloat(view, View.ALPHA, if (state == DotVisualState.IDLE) 0.55f else 0.72f, 1f).apply {
+        dotAnimator = ObjectAnimator.ofFloat(
+            view,
+            View.ALPHA,
+            if (state == DotVisualState.IDLE) 0.55f else 0.72f,
+            1f,
+        ).apply {
             duration = when (state) {
                 DotVisualState.IDLE -> 1_400
                 DotVisualState.BUSY -> 480
@@ -222,11 +272,93 @@ class DotOverlayManager(
         }
     }
 
+    private suspend fun popOut(view: View) {
+        val width = service.resources.displayMetrics.widthPixels
+        val target = if (dockRight) {
+            (width - view.width - 12.dp()).coerceAtLeast(0)
+        } else {
+            12.dp()
+        }
+        animateX(view, target, 220)
+        docked = false
+    }
+
+    private suspend fun dockIn(view: View) {
+        animateX(view, dockedX(view.width, dockRight), 180)
+        docked = true
+    }
+
+    private suspend fun animateX(view: View, target: Int, duration: Long) {
+        val params = dotParams ?: return
+        suspendCancellableCoroutine { continuation ->
+            snapAnimator?.cancel()
+            val animator = ValueAnimator.ofInt(params.x, target).apply {
+                this.duration = duration
+                addUpdateListener { value ->
+                    if (view.isAttachedToWindow) {
+                        params.x = value.animatedValue as Int
+                        windowManager.updateViewLayout(view, params)
+                    }
+                }
+                addListener(
+                    object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+                    },
+                )
+            }
+            snapAnimator = animator
+            continuation.invokeOnCancellation { animator.cancel() }
+            animator.start()
+        }
+    }
+
+    private suspend fun animateColorTo(target: Int) {
+        val background = dotBackground ?: return
+        if (currentDotColor == target) return
+        suspendCancellableCoroutine { continuation ->
+            colorAnimator?.cancel()
+            val animator = ValueAnimator.ofObject(ArgbEvaluator(), currentDotColor, target).apply {
+                duration = 180
+                addUpdateListener { value ->
+                    val color = value.animatedValue as Int
+                    currentDotColor = color
+                    background.setColor(color)
+                }
+                addListener(
+                    object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            currentDotColor = target
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+                    },
+                )
+            }
+            colorAnimator = animator
+            continuation.invokeOnCancellation { animator.cancel() }
+            animator.start()
+        }
+    }
+
+    private fun pulse(view: View) {
+        pulseAnimator?.cancel()
+        val scaleX = ObjectAnimator.ofFloat(view, View.SCALE_X, 1f, 1.12f, 1f)
+        val scaleY = ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f, 1.12f, 1f)
+        pulseAnimator = AnimatorSet().apply {
+            playTogether(scaleX, scaleY)
+            duration = 260
+            start()
+        }
+    }
+
     @Suppress("DEPRECATION")
     fun showPanel() {
         if (!Settings.canDrawOverlays(service)) return
         if (panelView != null) return
-        runtime.state.markPushRead()
+        stateJob?.cancel()
+        runtime.state.setPanelVisible(true)
+        dotView?.visibility = View.GONE
         val context = service
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -414,6 +546,9 @@ class DotOverlayManager(
         panelScope = null
         panelView?.let(::removeViewSafely)
         panelView = null
+        runtime.state.setPanelVisible(false)
+        dotView?.visibility = View.VISIBLE
+        updateDotState(runtime.state.visualState.value)
     }
 
     private fun removeViewSafely(view: View) {
@@ -429,12 +564,14 @@ class DotOverlayManager(
 
     fun destroy() {
         hidePanel()
+        stateJob?.cancel()
         dotAnimator?.cancel()
         snapAnimator?.cancel()
+        colorAnimator?.cancel()
+        pulseAnimator?.cancel()
         dotView?.let(::removeViewSafely)
         dotView = null
         dotParams = null
-        dotBadge = null
         dotBackground = null
         scope.cancel()
     }

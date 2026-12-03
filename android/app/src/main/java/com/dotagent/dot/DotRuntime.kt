@@ -92,7 +92,7 @@ class DotRuntime(context: Context) {
                 }
             }
             is DotEvent.AgentReply -> {
-                state.addMessage(
+                state.onAgentReply(
                     ChatMessage(
                         id = event.data.messageId,
                         text = event.data.text,
