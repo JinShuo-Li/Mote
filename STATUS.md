@@ -5,7 +5,7 @@
 
 ## 1. 当前里程碑
 
-**第一版安全闭环已部署。本轮完成对话上下文隔离与历史回填、事件驱动的屏幕等待、设备级令牌、Keystore 加密、可观测性、免打扰与发布构建加固，并已部署到 Raspberry Pi（`engine=pi`，systemd 加固生效）。部署过程中发现并修复了旧数据库缺少 `conversation_id` 列的迁移缺陷。现已产出 0.3.0 签名发布包：构建参数注入默认后端地址、设备 ID 跨重装稳定、启动自动重连、电池优化入口，并在 AVD 上以发布包连通 Pi 完成真实一轮对话；真机验收仍待执行。**
+**第一版安全闭环已部署。本轮完成对话上下文隔离与历史回填、事件驱动的屏幕等待、设备级令牌、Keystore 加密、可观测性、免打扰与发布构建加固，并已部署到 Raspberry Pi（`engine=pi`，systemd 加固生效）。部署过程中发现并修复了旧数据库缺少 `conversation_id` 列的迁移缺陷。0.3.1 签名发布包进一步完成真机适配：构建参数注入默认后端地址、设备 ID 跨重装稳定、启动自动重连、电池优化入口；同时修复了高危审批“找不到入口”的问题（全屏卡 + 红色悬浮球面板 + 高优先级通知），并按使用反馈将手机操作审批默认关闭。真机验收仍待执行。**
 
 当前链路为：
 
@@ -39,13 +39,13 @@ Android 悬浮球 / 主界面
 - **风险判定增强**：节点匹配优先取“包含点击坐标的最小节点”，再退回中心点距离；资金类应用中点击确认按钮、或输入纯数字金额，即使指令不含支付关键词也直接判为高危。
 - Pi Agent Engine、双模型路由、SQLite/FTS5 记忆、APScheduler 定时任务和主动简报。
 - **推理模型故障降级**：推理模型可重试失败时自动改用 fast 模型，避免整轮直接失败。
-- 定时任务默认只读，审批默认 60 秒超时并按拒绝处理；简报写入固定 `briefings` 对话。
+- 定时任务默认只读；审批默认关闭（`DOT_ACTION_APPROVAL_ENABLED=false`），启用后 60 秒超时并按拒绝处理；简报写入固定 `briefings` 对话。
 - 后端联网工具：`web_search`（自建 SearXNG，失败或无结果时自动回退 Bing RSS）与 `web_fetch`；两者只在树莓派执行，Android 不直接访问互联网。
 - 搜索/抓取支持服务器侧 `DOT_WEB_PROXY`，代理只作用于 web 工具，不影响 DeepSeek 或 WebSocket。
 - SSRF 防护：拒绝回环、内网、链路本地、云元数据和 Tailscale `100.64.0.0/10`；重定向逐跳校验；只允许本轮用户消息或搜索结果中的 URL。
 - 屏幕感知：服务端 `DOT_SCREEN_CONTEXT_ENABLED` + 客户端开关双门控；密码框文本清空并标记 `password`，敏感窗口上报 `secure_window=true` 且无节点。
 - UI 执行：`tap_node` / `tap` / `swipe` / `input_text` / `back` / `home` / `open_app`；动作绑定 `screen_id`、`action_id` 幂等，客户端二次校验坐标和白名单/开关。
-- 高危动作继续走审批；定时任务不能控制手机。
+- **审批默认关闭**：高危动作仍会被分类并写入日志，但默认直接执行以避免每步等待；设为 `DOT_ACTION_APPROVAL_ENABLED=true` 才恢复“先审批后执行”。定时任务仍不能控制手机，手机端“停止/打断”始终可用。
 - **工具清单单一来源**：Node/Pi 引擎不再自带一份工具 schema，而是使用 Python 随请求下发的工具定义；Python 仍逐次复核策略与风险。
 - **自动引擎选择**：`DOT_AGENT_ENGINE=auto` 时，有 `pi_engine/dist` 且能找到 node 就用 Pi，否则回退到进程内 Python 循环。
 - **可观测性**：`turn_metrics` 记录每轮延迟、步数、工具/动作次数、token 用量和结果；`/status` 返回近 7 天聚合（成功率、平均/P95 延迟、token、模型分布）。
@@ -69,7 +69,7 @@ Android 悬浮球 / 主界面
 - 半屏悬浮面板：文本输入、Markdown 对话、Agent 状态、最终回复和停止当前任务。
 - Markdown 渲染：标题、粗体/斜体/删除线、列表、任务列表、引用、表格、代码块、链接、行内/块级 LaTeX；通知和日志降级为纯文本。
 - 通过系统 `RecognizerIntent` 完成语音转写并发送，不直接申请麦克风权限。
-- 全局审批悬浮卡：风险说明、动作内容、轮次信息、绝对过期时间和倒计时；无悬浮窗权限时可从主界面审批。
+- 全局审批悬浮卡：风险说明、动作内容、轮次信息、绝对过期时间和倒计时；审批待处理时悬浮球变红并脉冲，悬浮球面板顶部也会显示同一张审批卡，另有高优先级通知兜底。开启“允许操作手机”前必须授予悬浮窗权限，并会自动启动常驻服务。
 - 主界面采用成熟 App 结构：顶部状态栏 + 底部「对话 / 设置」两栏；聊天、审批和输入框集中在对话页，权限、免打扰与后端配置集中在设置页。
 - 对话页右上角三点菜单提供「开启新聊天」和「历史记录」；新聊天保留旧会话到历史，不会删除记录。
 - 历史记录按会话分组：显示标题、摘要、时间和消息数，点击任意会话可恢复到对话页；支持一键清空。
@@ -105,15 +105,23 @@ APK 的 `uses-permission` 仍只有以下七项：
 
 ## 3. 已完成验证
 
-- 后端：**88 项测试通过**，`ruff check` 与 `ruff format --check` 通过。
+- 后端：**89 项测试通过**，`ruff check` 与 `ruff format --check` 通过。
 - Pi 引擎：`npm run check` 通过，3 项 Node 测试通过（工具清单构建、`reply` 终止、策略防御）。
-- Android：**30 项 JVM 测试通过**；`assembleDebug` 与 `assembleRelease`（R8 + 资源压缩）均成功。
-- **2026-12-03 发布包验证（0.3.0，已签名）**：
-  - `apksigner verify` 通过，签名证书为本地 RSA-4096（证书 SHA-256 前缀 `acf5a8bf…`），`versionCode=3`、`versionName=0.3.0`、`minSdk=26`、`targetSdk=35`。
+- Android：**31 项 JVM 测试通过**；`assembleDebug` 与 `assembleRelease`（R8 + 资源压缩）均成功。
+- **2026-12-03 发布包验证（0.3.1，已签名）**：
+  - `apksigner verify` 通过，签名证书为本地 RSA-4096（证书 SHA-256 前缀 `acf5a8bf…`），`versionCode=4`、`versionName=0.3.1`、`minSdk=26`、`targetSdk=35`。
   - 在 Pixel 7 / Android 35 AVD 上卸载 Debug 包后安装签名发布包，冷启动正常，设置页“后台保活”“关于”“内置地址”正常显示。
   - 发布包通过 Tailscale 直连 Pi：Bearer 握手成功，状态从“未连接”变为“已连接”；发送真实消息后收到 Agent 回复（`fast` 模型），证明 R8 压缩后的网络、序列化和 UI 链路可用。
   - 强制停止进程后重新打开 App，未点“保存并连接”即自动恢复连接，验证配置持久化与自动重连。
   - 设置页显示稳定设备 ID（`android-` + 16 位十六进制摘要），电池优化状态与申请入口可正常调起系统页面。
+  - **审批入口验证**：用 Debug 测试广播注入审批后，全屏审批卡正常显示（含 request_id、turn_id、倒计时、批准/拒绝）；悬浮球变红并脉冲；点开悬浮球面板后顶部显示同一张审批卡和倒计时；主界面聊天页同时显示审批卡。
+  - 开启“允许操作手机”时会拦截未授予悬浮窗权限的情况并跳转授权；同时启动常驻服务，保证审批卡有宿主。
+  - 后端新增测试确认：`action_approval_enabled=false`（默认）时高危动作不请求审批并直接执行；显式开启后仍走审批。
+- **2026-12-03 “模型服务暂时不可用”排查**：
+  - 日志显示真实错误是 `Pi agent error: Request timed out.: Connect Timeout Error ... (UND_ERR_CONNECT_TIMEOUT)`，即 Pi 到 `opencode.ai`（Cloudflare）的 TCP 连接超时，不是模型侧故障。
+  - 实测 Pi 的 **IPv4 直连全部超时**（`curl -4` 连续 6 次 20 秒失败），**IPv6 正常**（3/3，约 0.6 秒）；Node/undici 的连接预算是 10 秒，一次连接超时就被包装成 `LLMError`；另一次 150 秒失败是同一网络卡住直到引擎超时。
+  - 已在 Pi 的 `.env` 设置 `DOT_PI_ENGINE_NODE_OPTIONS=--dns-result-order=ipv6first`，让 Node 优先走可用的 IPv6；同时新增 `LLMNetworkError`，用户提示改为“连接模型服务超时，请检查树莓派网络后重试”，不再误报为模型服务故障。
+  - 修复后真实一轮模型回复耗时约 2 秒。
 - **2026-12-03 实际部署验证（Pi）**：
   - 旧库自动迁移成功：`conversations.conversation_id` 已添加，原有 51 条消息归入 `default`；`conversation_summaries`、`turn_metrics` 建表成功。
   - systemd 加固生效：`ProtectSystem=strict`、`ProtectHome=read-only`、`ReadWritePaths=.../data`、`RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`。
@@ -141,18 +149,20 @@ APK 的 `uses-permission` 仍只有以下七项：
 
 ## 4. 当前部署状态
 
-- Raspberry Pi 5 **已部署本轮代码**（2026-12-03 21:14 CST），`do-agent.service` 为 `active`，`engine=pi`，`pi_engine_ready=true`。
+- Raspberry Pi 5 **已部署本轮代码**（2026-12-03 23:58 CST），`do-agent.service` 为 `active`，`engine=pi`，`pi_engine_ready=true`。
 - 部署前单元文件与数据库已备份：`~/.config/systemd/user/do-agent.service.bak`、`~/dot_agent.db.bak`。
-- Pi `.env` 保持原样（未覆盖）：`DOT_WEB_ENABLED=true`、`DOT_SEARCH_BASE_URL=http://127.0.0.1:8888`、`DOT_SCREEN_CONTEXT_ENABLED=true`、`DOT_ENABLE_MOBILE_UI_CONTROL=true`、`DOT_AGENT_ENGINE=pi`。
+- Pi `.env` 保持原样并新增：`DOT_WEB_ENABLED=true`、`DOT_SEARCH_BASE_URL=http://127.0.0.1:8888`、`DOT_SCREEN_CONTEXT_ENABLED=true`、`DOT_ENABLE_MOBILE_UI_CONTROL=true`、`DOT_AGENT_ENGINE=pi`、`DOT_ACTION_APPROVAL_ENABLED=false`、`DOT_PI_ENGINE_NODE_OPTIONS=--dns-result-order=ipv6first`。
 - 自建 SearXNG 通过 Docker 运行在 `127.0.0.1:8888`，仅绑定回环地址。当前 sogou 引擎因 SearXNG 版本不兼容崩溃、360 返回空，搜索自动走 Bing RSS 回退；若要恢复 SearXNG，需要升级镜像或修复引擎配置。
 - `DOT_HISTORY_RETENTION_DAYS` 未设置（默认 0，永久保留）。
 - 认证令牌不在仓库和文档中记录；部署验证只读取必要字段。
-- `dot_phone` AVD 用于开发验收；当前安装的是签名发布包，不用时可关闭，不影响 Pi 服务。
-- 0.3.0 发布包由本机密钥库签名，密钥库与口令只保存在 `android/dot-release.jks` 与 `android/keystore.properties`（均已 gitignore）；丢失后无法覆盖升级，只能卸载重装。
+- `dot_phone` AVD 用于开发验收；当前安装的是 0.3.1 签名发布包，不用时可关闭，不影响 Pi 服务。
+- 0.3.1 发布包由本机密钥库签名，密钥库与口令只保存在 `android/dot-release.jks` 与 `android/keystore.properties`（均已 gitignore）；丢失后无法覆盖升级，只能卸载重装。
 
 ## 5. 已知限制
 
-- 本轮改动已在 Pi 部署并通过握手、迁移和一轮真实 Agent 验证；0.3.0 发布包也已在 AVD 上连通 Pi。P0 仍缺真实 Android 设备的长期后台存活、锁屏、网络切换和长时间重连验证。
+- 本轮改动已在 Pi 部署并通过握手、迁移和一轮真实 Agent 验证；0.3.1 发布包也已在 AVD 上验证审批入口与真实对话。P0 仍缺真实 Android 设备的长期后台存活、锁屏、网络切换和长时间重连验证。
+- **审批默认关闭是明确的安全取舍**：支付、发送、删除等高风险动作会被分类和记录，但不会停下来等待人工确认。若需要恢复审批，在 Pi 的 `.env` 设置 `DOT_ACTION_APPROVAL_ENABLED=true` 并重启；手机端“停止/打断”是默认的人为中断手段。
+- 审批卡依赖悬浮窗权限和常驻服务；虽然已做权限拦截与通知兜底，部分厂商 ROM 仍可能限制后台服务或悬浮窗。
 - SearXNG 当前引擎不可用（sogou 版本不兼容、360 空结果），搜索依赖 Bing RSS 回退；Bing 的可达性同样取决于 Pi 的出网环境。
 - 无障碍服务是高权限特殊访问；不同厂商 ROM 可能限制后台或无障碍绑定，需要真机逐一确认。
 - instrumented test 受系统限制默认跳过，当前以 AVD 手动验收为主。
@@ -167,6 +177,7 @@ APK 的 `uses-permission` 仍只有以下七项：
 - 屏幕内操作已优先使用 fast 模型，但端到端延迟仍受模型 API、网络和每一步动作回传影响，尚未做到“即时”。
 - 语音功能依赖设备上可用的系统识别服务及宿主机麦克风转发；Google APIs 镜像不保证所有识别能力均可用。
 - 联网搜索质量与可达性取决于自建 SearXNG / Bing RSS 和 Pi 的出网环境；当前 SearXNG 引擎不可用，实际依赖 Bing RSS。
+- Pi 所在网络到 Cloudflare/OpenCode 的 **IPv4 路径不通**，当前依赖 IPv6；若网络切换或 IPv6 失效，会再次出现连接超时。已用 `DOT_PI_ENGINE_NODE_OPTIONS=--dns-result-order=ipv6first` 缓解，但没有从根上修复网络。
 - 网页抓取不执行 JavaScript，复杂前端页面可能只能提取到少量正文。
 - Android 悬浮窗拖拽、通知、语音及审批仍以人工验收为主，自动化 UI 测试矩阵不完整。
 - 从 Windows 工作区经 WSL 执行 Bash 部署脚本时，需要确保脚本使用 LF 行尾。

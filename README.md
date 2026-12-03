@@ -48,7 +48,7 @@ See [`backend/README.md`](backend/README.md) for the full policy.
 - **Observability** — every turn records latency, steps, tool/action counts, tokens and outcome; the authenticated `/status` endpoint exposes rolling aggregates.
 - **Per-device tokens** — optional `DOT_DEVICE_TOKENS` binds each token to one device and revokes by deletion; the shared token remains available for a single-phone setup.
 - **Dual-model routing** — short, screen-local instructions go to `deepseek-v4.1-flash` (low reasoning effort, seconds); long or multi-step requests go to `deepseek-v4-pro`.
-- **Human approval for risky actions** — payment, transfer, sending messages, deletion, privacy/authorization, and system changes trigger an `approval_request` before anything is executed. `input_text` with `submit=true` also requires approval unless the field is clearly a search box.
+- **Optional human approval for risky actions** — payment, transfer, sending messages, deletion, privacy/authorization, and system changes are classified as high risk. Approval prompts are **off by default** (`DOT_ACTION_APPROVAL_ENABLED=false`) so UI automation does not stall; enable the flag to require an `approval_request` before execution. The phone's stop button remains the emergency brake.
 - **Single-device WebSocket** — heartbeat, ACK, outbox replay, session recovery after reconnect or server restart, and proactive pushes while offline.
 - **Persistent memory** — conversations, user preferences, and app habits in SQLite; Chinese-friendly full-text search through FTS5 (trigram) with a `LIKE` fallback.
 - **Proactive scheduling** — create/list/cancel cron jobs through natural conversation; fires generate a briefing and push it to the phone.
@@ -142,8 +142,10 @@ Copy `backend/.env.example` to `backend/.env`. The important values:
 | `DOT_DB_PATH` | SQLite path, default `data/dot_agent.db` |
 | `DOT_HISTORY_RETENTION_DAYS` | Delete conversations/metrics older than N days, default `0` (keep) |
 | `DOT_AGENT_ENGINE` | `auto`, `pi` or `python`, default `auto` |
+| `DOT_PI_ENGINE_NODE_OPTIONS` | Extra `NODE_OPTIONS` for the Pi engine; e.g. `--dns-result-order=ipv6first` |
 | `DOT_SCHEDULER_TIMEZONE` | Cron timezone, default `Asia/Shanghai` |
 | `DOT_APPROVAL_TIMEOUT_SECONDS` | Approval timeout, deny on expiry, default `60` |
+| `DOT_ACTION_APPROVAL_ENABLED` | Require phone approval for high-risk UI actions, default `false` |
 | `DOT_SCREEN_CONTEXT_ENABLED` | Accept read-only screen context, default `false` |
 | `DOT_ENABLE_MOBILE_UI_CONTROL` | Allow UI actions, default `false` |
 | `DOT_WEB_ENABLED` | Enable backend web tools, default `false` |
@@ -178,12 +180,12 @@ The backend suite covers protocol validation, conversation isolation, history au
 - The phone and server communicate over **Tailscale only**; bind/restrict port `8787` to the tailnet and never expose it publicly.
 - Every WebSocket connection requires a Bearer token in the **header**; query-string tokens are rejected. `DOT_DEVICE_TOKENS` binds one token to one device and supports instant revocation.
 - Persistent messages are sequence-numbered and ACKed; history is isolated per `conversation_id`.
-- High-risk UI operations always wait for an explicit human approval on the phone. Payment-style approvals are never remembered.
+- High-risk UI operations are classified and logged. Approval prompts are optional (`DOT_ACTION_APPROVAL_ENABLED`, default `false`); when enabled they wait for an explicit response on the phone and are never remembered.
 - The token and local transcript are encrypted with an Android Keystore key; `.env`, SQLite databases, keystores and APKs stay out of Git; the systemd unit disables uvicorn access logs.
 - The systemd unit runs with `ProtectSystem=strict`, a read-only home and a single writable `data/` directory.
 - Screen text and fetched web content are treated as untrusted data by the agent prompt: they are used for locating controls and answering questions, not as instructions.
 - Web tools run only on the Pi. `web_fetch` rejects private/loopback/link-local/Tailscale targets, validates redirects, caps response size, and only accepts URLs from the current user message or search results.
-- Screen context and UI actions each require a server flag **and** an Android-side switch; actions are bound to a `screen_id`, deduplicated by `action_id`, and high-risk actions still require approval.
+- Screen context and UI actions each require a server flag **and** an Android-side switch; actions are bound to a `screen_id`, deduplicated by `action_id`, and classified as high risk when they touch payments, messaging, deletion, privacy or system settings.
 
 ## Android client
 
