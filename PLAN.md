@@ -36,7 +36,7 @@
 - [x] 工具挂载到 Node/Pi 引擎与旧 Python 引擎
 - [x] 系统提示要求 Markdown 输出、引用来源、网页内容不可信
 - [x] `pytest` + `ruff` 通过（76 项后端测试）
-- [ ] 在 Pi 上实际启动 SearXNG 并完成真实联网问答
+- [x] 在 Pi 上实际启动 SearXNG 并完成真实联网问答（360/搜狗引擎，Markdown 天气表格 + 代码块）
 
 ## 阶段 4：P0-A 只读屏幕感知
 
