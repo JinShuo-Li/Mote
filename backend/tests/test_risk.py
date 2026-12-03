@@ -78,3 +78,25 @@ def test_generic_confirm_with_sensitive_intent():
 def test_plain_input_text_is_low():
     action = ActionSpec(type="input_text", text="我晚点到", target_text="输入框")
     assert assess_action(action, _screen()).level is RiskLevel.LOW
+
+
+def test_input_text_with_submit_requires_approval():
+    action = ActionSpec(type="input_text", text="我晚点到", submit=True)
+    result = assess_action(action, _screen())
+    assert result.level is RiskLevel.HIGH
+    assert "send" in result.categories
+
+
+def test_search_submit_is_low():
+    screen = _screen()
+    screen.nodes.append(
+        UINode(
+            id="n-search",
+            text="搜索",
+            editable=True,
+            focused=True,
+            center=NodeCenter(x=540, y=100),
+        )
+    )
+    action = ActionSpec(type="input_text", text="杭州天气", submit=True)
+    assert assess_action(action, screen).level is RiskLevel.LOW

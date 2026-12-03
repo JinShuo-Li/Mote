@@ -269,11 +269,19 @@ def assess_action(
             _is_payment_app(screen) or any(w in hint for w in ("登录", "验证", "绑定"))
         ):
             return RiskAssessment(
-                    RiskLevel.HIGH,
-                    "确认输入验证码",
-                    "检测到疑似验证码/密码输入",
-                    ("privacy",),
-                )
+                RiskLevel.HIGH,
+                "确认输入验证码",
+                "检测到疑似验证码/密码输入",
+                ("privacy",),
+            )
+        search_hint = any(word in hint.lower() for word in ("搜索", "search", "查找"))
+        if action.submit and not search_hint:
+            return RiskAssessment(
+                RiskLevel.HIGH,
+                "确认提交/发送操作",
+                "输入后回车可能直接发送消息或提交表单",
+                ("send",),
+            )
 
     if hits:
         primary = hits[0]
