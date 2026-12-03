@@ -50,8 +50,8 @@ class PiEngineClient:
                 f"Pi engine is not reachable at {self.base_url} and autostart is disabled"
             )
 
-        engine_dir = Path(self.settings.pi_engine_dir)
-        script = engine_dir / "dist" / "server.js"
+        engine_dir = Path(self.settings.pi_engine_dir).expanduser().resolve()
+        script = (engine_dir / "dist" / "server.js").resolve()
         if not script.is_file():
             raise PiEngineError(
                 f"Pi engine build missing: {script}. "
