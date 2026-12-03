@@ -86,6 +86,8 @@ All app settings use the `DOT_` prefix; OpenCode/DeepSeek settings use their can
 | `DOT_PI_ENGINE_AUTOSTART` | `true` | Start the Node engine from the Python shell |
 | `DOT_PI_ENGINE_DIR` | `pi_engine` | Node engine directory (relative to backend cwd) |
 | `DOT_PI_ENGINE_NODE` | `node` | Node executable name/path |
+| `DOT_PI_ENGINE_TOKEN` | random at startup | Shared token for the localhost engine + bridge |
+| `DOT_PI_ENGINE_STARTUP_TIMEOUT_S` | `30` | Max wait for the engine to become healthy |
 | `DOT_PI_ENGINE_REQUEST_TIMEOUT_S` | `150` | Per-run timeout for the Pi engine |
 | `DOT_PI_BRIDGE_URL` | `http://127.0.0.1:8787/internal/pi/tool` | Python tool-bridge endpoint used by Pi custom tools |
 | `DOT_MAX_REACT_STEPS` | `6` | Max tool-calling iterations per request (legacy loop) |
