@@ -229,6 +229,12 @@ __marimo__/
 *.sqlite3
 *.sqlite3-journal
 
+# Node / Pi engine
+node_modules/
+backend/pi_engine/dist/
+backend/pi_engine/*.tsbuildinfo
+npm-debug.log*
+
 # Android / Gradle
 android/.gradle/
 android/build/

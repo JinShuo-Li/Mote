@@ -1,0 +1,30 @@
+export type AgentOrigin = "user_interactive" | "scheduled_routine";
+
+export interface RunPolicy {
+  mobile_ui: boolean;
+  read_only: boolean;
+  origin: AgentOrigin;
+}
+
+export interface RunRequest {
+  request_id: string;
+  device_id: string;
+  turn_id: string;
+  mode: "fast" | "reasoning";
+  model: string;
+  thinking_level?: string;
+  system_prompt: string;
+  user_text: string;
+  policy: RunPolicy;
+  bridge_url: string;
+  bridge_token: string;
+  timeout_ms?: number;
+}
+
+export interface RunResult {
+  request_id: string;
+  text: string;
+  model: string;
+  mode: string;
+  tool_calls: number;
+}
