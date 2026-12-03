@@ -100,14 +100,14 @@ class Connection:
         return True
 
     async def close(self, code: int = 1000, reason: str = "") -> None:
-        if self.closed:
-            self._fail_pending(ConnectionClosed(f"connection closed: {reason}"))
-            return
+        already_closed = self.closed
         self.closed = True
         self._fail_pending(ConnectionClosed(f"connection closed: {reason}"))
         for task in list(self.tasks):
             if task is not asyncio.current_task() and not task.done():
                 task.cancel()
+        if already_closed:
+            return
         try:
             await self.websocket.close(code=code, reason=reason)
         except Exception:  # already closed / disconnected
@@ -348,18 +348,19 @@ class ConnectionManager:
             "text": text,
         }
         state = await self._get_or_create_state(device_id)
-        connection = state.connection
-        if connection is not None and not connection.closed:
-            try:
-                return await connection.send_event("proactive_push", data)
-            except ConnectionClosed:
-                pass
         async with state.send_lock:
             state.seq += 1
             seq = state.seq
-            state.outbox[seq] = build_persistent("proactive_push", data, seq)
+            frame = build_persistent("proactive_push", data, seq)
+            state.outbox[seq] = frame
             while len(state.outbox) > self.settings.outbox_limit:
                 state.outbox.popitem(last=False)
+            connection = state.connection
+            if connection is not None and not connection.closed:
+                try:
+                    await connection.send_raw(frame)
+                except ConnectionClosed:
+                    logger.info("device %s offline; proactive push queued", device_id)
             return seq
 
     def connected_devices(self) -> list[dict[str, Any]]:
