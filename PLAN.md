@@ -70,6 +70,27 @@
 - [ ] 真机验证（如可用）：后台、锁屏、网络切换、重连
 - [x] 更新 `protocol/schema.md`、`STATUS.md`、`README.md`、`android/README.md`
 
+## 阶段 7：会话、可靠性与工程化（本轮）
+
+- [x] 协议加入 `conversation_id`（hello / user_message / agent_reply / proactive_push），后端按对话隔离上下文
+- [x] SQLite 迁移：对话列、摘要表、每轮指标表；旧库自动 `ALTER TABLE`
+- [x] 后台会话摘要（超过 30 条后压缩较早内容，prompt 使用“摘要 + 最近 12 条”）
+- [x] 历史回填：`/history/conversations`、`/history`、`/history/export`、`DELETE /history`，Android 历史页支持服务端记录
+- [x] 认证只接受 Bearer 头；新增 `DOT_DEVICE_TOKENS` 设备令牌与吊销；拒绝 URL 查询令牌
+- [x] `/health` 仅存活探测；新增鉴权 `/status`（引擎、开关、指标）
+- [x] 每轮指标：延迟、步数、工具/动作次数、token 用量、结果；`DOT_HISTORY_RETENTION_DAYS` 清理
+- [x] 推理模型可重试失败时降级到 fast 模型
+- [x] 风险判定：坐标包含匹配（取最小节点）、资金类应用确认/金额规则
+- [x] Pi 引擎改为使用 Python 下发的工具清单；`DOT_AGENT_ENGINE=auto`
+- [x] Android：`conversation_id` 贯穿；历史合并；Keystore 加密令牌与历史
+- [x] Android：无障碍事件驱动的动作等待、内容哈希 `screen_id`、未变化不重复上报
+- [x] Android：网络恢复立即重连；免打扰时段与“1 小时后提醒”通知操作
+- [x] Android：MainActivity 拆分；R8 + 资源压缩 + 可选签名配置
+- [x] systemd 加固：`ProtectSystem=strict`、只写 `data/`
+- [x] 测试与构建：后端 86 项、Node 3 项、Android 30 项；`assembleDebug` 与 `assembleRelease` 通过
+- [ ] 将本轮部署到 Pi 并在真机验收
+- [ ] token 级流式回复（需协议升级）
+
 ## 实际提交
 
 1. `feat(android): render markdown with math and code blocks`

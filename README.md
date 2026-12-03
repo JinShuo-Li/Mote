@@ -37,11 +37,16 @@ See [`backend/README.md`](backend/README.md) for the full policy.
 ## What works today
 
 - **Markdown + LaTeX rendering** — headings, emphasis, lists, quotes, tables, code blocks, links, `$...$` and `$$...$$` math; notifications fall back to plain text.
-- **Product-style Android shell** — Chat / Settings tabs, a top-right menu for “new chat” and “history”, WeChat-style composer, and a local persistent transcript (up to 300 messages) grouped by conversation with one-tap restore.
+- **Product-style Android shell** — Chat / Settings tabs, a top-right menu for “new chat” and “history”, WeChat-style composer, and a local persistent transcript grouped by conversation with one-tap restore.
+- **Real conversations** — `conversation_id` travels with `hello`, `user_message` and every reply; the backend isolates context per conversation, compacts old turns into a summary, and serves `/history` so a fresh install can backfill past chats.
+- **Encrypted at rest** — the auth token and local transcript are sealed with an AES-256-GCM key held in the Android Keystore.
+- **Quiet hours & snooze** — configurable silent window (supports crossing midnight) plus “open” and “remind me in an hour” notification actions.
 - **Docked Dot** — idle state is a slim vertical 12 dp edge tab; a new reply or briefing morphs it into the full circular Dot, turns it red and pulses, then returns to the tab. While executing a UI action, a soft amber glow surrounds the screen edge and each tap/swipe leaves a fading pale-yellow light mark.
 - **Screen-aware actions (gated)** — when explicitly enabled on both server and phone, the agent receives a compact UI node tree (text, description, class, clickable/editable/enabled, bounds, center `x/y`) and prefers `tap_node(node_id)` over guessed coordinates. Tools: `tap_node`, `tap`, `swipe`, `input_text`, `back`, `home`, `open_app`. Defaults are off; password fields and sensitive windows are redacted.
 - **Backend-only web tools** — `web_search` against a self-hosted SearXNG and `web_fetch` through a Pi-side HTTP client with optional `DOT_WEB_PROXY`; the phone never fetches pages and has no proxy settings.
-- **Pi agent core** — the generic loop, tool calling, model catalog and event handling come from `@earendil-works/pi-agent-core` and `@earendil-works/pi-ai`; the Python shell starts it as a local child process and talks to it over localhost HTTP.
+- **Pi agent core** — the generic loop, tool calling, model catalog and event handling come from `@earendil-works/pi-agent-core` and `@earendil-works/pi-ai`; the Python shell starts it as a local child process and talks to it over localhost HTTP. Python remains the single source of truth for tool names and JSON schemas.
+- **Observability** — every turn records latency, steps, tool/action counts, tokens and outcome; the authenticated `/status` endpoint exposes rolling aggregates.
+- **Per-device tokens** — optional `DOT_DEVICE_TOKENS` binds each token to one device and revokes by deletion; the shared token remains available for a single-phone setup.
 - **Dual-model routing** — short, screen-local instructions go to `deepseek-v4.1-flash` (low reasoning effort, seconds); long or multi-step requests go to `deepseek-v4-pro`.
 - **Human approval for risky actions** — payment, transfer, sending messages, deletion, privacy/authorization, and system changes trigger an `approval_request` before anything is executed. `input_text` with `submit=true` also requires approval unless the field is clearly a search box.
 - **Single-device WebSocket** — heartbeat, ACK, outbox replay, session recovery after reconnect or server restart, and proactive pushes while offline.
@@ -81,15 +86,17 @@ uv sync
 uv run uvicorn dot_agent.main:app --reload --host 0.0.0.0 --port 8787
 ```
 
-The Python shell starts the Node engine automatically (`DOT_AGENT_ENGINE=pi` in `.env.example`).
+The Python shell starts the Node engine automatically when `pi_engine/dist` exists (`DOT_AGENT_ENGINE=auto` in `.env.example`); otherwise it falls back to the in-process Python loop.
 
 Check it:
 
 ```bash
 curl http://127.0.0.1:8787/health
+curl -H "Authorization: Bearer $DOT_AUTH_TOKEN" -H "X-Dot-Device: dev" \
+     http://127.0.0.1:8787/status
 ```
 
-Connect a client to `ws://127.0.0.1:8787/ws?token=<DOT_AUTH_TOKEN>` and follow [`protocol/schema.md`](protocol/schema.md).
+Connect a client to `ws://127.0.0.1:8787/ws` with an `Authorization: Bearer <token>` header (query-string tokens are rejected) and follow [`protocol/schema.md`](protocol/schema.md).
 
 ## Deploy to Raspberry Pi 5
 
@@ -115,7 +122,7 @@ systemctl --user restart do-agent
 Android connects over the tailnet:
 
 ```text
-ws://<pi-tailscale-ip>:8787/ws?token=<DOT_AUTH_TOKEN>
+ws://<pi-tailscale-ip>:8787/ws   (Authorization: Bearer <token>)
 ```
 
 See [`backend/README.md`](backend/README.md) for all environment variables, model choices and deployment details.
@@ -130,10 +137,13 @@ Copy `backend/.env.example` to `backend/.env`. The important values:
 | `OPENCODE_API_KEY` | OpenCode Go key (never commit) |
 | `DEEPSEEK_FAST_MODEL` | Fast screen-decision model, default `deepseek-v4.1-flash` |
 | `DEEPSEEK_REASONING_MODEL` | Planning model, default `deepseek-v4-pro` |
-| `DOT_AUTH_TOKEN` | Shared WebSocket secret; empty disables auth (dev only) |
+| `DOT_AUTH_TOKEN` | Legacy shared secret; empty disables auth (dev only) |
+| `DOT_DEVICE_TOKENS` | Optional JSON map `{"android-abc":"token"}`; token is the device identity |
 | `DOT_DB_PATH` | SQLite path, default `data/dot_agent.db` |
+| `DOT_HISTORY_RETENTION_DAYS` | Delete conversations/metrics older than N days, default `0` (keep) |
+| `DOT_AGENT_ENGINE` | `auto`, `pi` or `python`, default `auto` |
 | `DOT_SCHEDULER_TIMEZONE` | Cron timezone, default `Asia/Shanghai` |
-| `DOT_APPROVAL_TIMEOUT_S` | Approval timeout, deny on expiry, default `120` |
+| `DOT_APPROVAL_TIMEOUT_SECONDS` | Approval timeout, deny on expiry, default `60` |
 | `DOT_SCREEN_CONTEXT_ENABLED` | Accept read-only screen context, default `false` |
 | `DOT_ENABLE_MOBILE_UI_CONTROL` | Allow UI actions, default `false` |
 | `DOT_WEB_ENABLED` | Enable backend web tools, default `false` |
@@ -148,16 +158,25 @@ Secrets, local databases, virtualenvs and Android build output are ignored by `.
 cd backend
 uv run pytest -q
 uv run ruff check .
+uv run ruff format --check .
+
+cd pi_engine
+npm run check && npm test
+
+cd ../../android
+./gradlew.bat testDebugUnitTest assembleDebug
 ```
 
-The suite covers protocol validation, risk classification/approval interception, SQLite + FTS5, reconnect/replay, scheduler CRUD, the ReAct loop with both approved and denied actions, and FastAPI WebSocket handshakes.
+The backend suite covers protocol validation, conversation isolation, history auth, token binding, risk classification/approval interception, SQLite + FTS5, metrics, reconnect/replay, scheduler CRUD, the ReAct loop with both approved and denied actions, and FastAPI WebSocket handshakes. The Pi engine tests cover the Python-owned tool manifest and policy defense in depth.
 
 ## Security model
 
 - The phone and server communicate over **Tailscale only**; bind/restrict port `8787` to the tailnet and never expose it publicly.
-- Every WebSocket connection requires `DOT_AUTH_TOKEN`; persistent messages are sequence-numbered and ACKed.
+- Every WebSocket connection requires a Bearer token in the **header**; query-string tokens are rejected. `DOT_DEVICE_TOKENS` binds one token to one device and supports instant revocation.
+- Persistent messages are sequence-numbered and ACKed; history is isolated per `conversation_id`.
 - High-risk UI operations always wait for an explicit human approval on the phone. Payment-style approvals are never remembered.
-- `.env` and SQLite databases stay out of Git; the systemd unit disables uvicorn access logs so tokens in query strings do not reach the journal.
+- The token and local transcript are encrypted with an Android Keystore key; `.env`, SQLite databases, keystores and APKs stay out of Git; the systemd unit disables uvicorn access logs.
+- The systemd unit runs with `ProtectSystem=strict`, a read-only home and a single writable `data/` directory.
 - Screen text and fetched web content are treated as untrusted data by the agent prompt: they are used for locating controls and answering questions, not as instructions.
 - Web tools run only on the Pi. `web_fetch` rejects private/loopback/link-local/Tailscale targets, validates redirects, caps response size, and only accepts URLs from the current user message or search results.
 - Screen context and UI actions each require a server flag **and** an Android-side switch; actions are bound to a `screen_id`, deduplicated by `action_id`, and high-risk actions still require approval.

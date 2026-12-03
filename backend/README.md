@@ -29,9 +29,10 @@ The first release deliberately shrinks the execution boundary to the Raspberry P
 - **Mobile UI control is off by default.** `DOT_ENABLE_MOBILE_UI_CONTROL=false` removes every UI tool (`tap_node`, `tap`, `swipe`, `input_text`, `back`, `home`, `open_app`) from the LLM tool list. Even if the model hallucinates one, the dispatcher blocks it and no WebSocket `action` frame is sent. The Android client must also enable its local switch and advertise `ui_actions`. Actions carry a `screen_id`; the client rejects stale actions.
 - **Scheduled routines are read-only by default.** `DOT_SCHEDULER_READ_ONLY=true` restricts `scheduled_routine` runs to `search_memory`, `list_tasks` and `reply`. Side-effect tools (`remember`, `schedule_task`, `cancel_task`) and all UI control are blocked, so a prompt injection in fetched content cannot mutate state. Results are only delivered as a `proactive_push` briefing.
 - **Approvals are short-lived and turn-bound.** `DOT_APPROVAL_TIMEOUT_SECONDS=60` is the default card lifetime; expired approvals are denied automatically. Every approval carries a `turn_id`; a new user instruction expires any pending approval from the previous turn and the server emits `approval_expired`.
+- **Auth is header-only.** The WebSocket and HTTP endpoints accept `Authorization: Bearer <token>` and reject query-string tokens. `DOT_DEVICE_TOKENS` binds one token to one device id and supports instant revocation by deleting the entry.
 - **Legacy actions are safe to ignore.** A client that receives an `action`/ui_action while UI control is disabled should ignore it and return `action_result` with `status:"unsupported"`.
 
-The Python side remains the source of truth for Android protocol, approvals, memory (SQLite + FTS5), and APScheduler. The Node side owns the generic agent loop, model calls, tool calling and event handling. `DOT_AGENT_ENGINE=python` keeps the legacy in-process loop for tests and emergency fallback.
+The Python side remains the source of truth for the Android protocol, approvals, memory (SQLite + FTS5), tool schemas and APScheduler. The Node side owns the generic agent loop, model calls, tool calling and event handling, and receives the tool list from Python with each run. `DOT_AGENT_ENGINE=auto` uses Pi when its build and Node exist, otherwise the in-process Python loop.
 
 ## Requirements
 
@@ -53,12 +54,28 @@ uv sync
 uv run uvicorn dot_agent.main:app --reload --host 0.0.0.0 --port 8787
 ```
 
-With `DOT_AGENT_ENGINE=pi` (the `.env.example` default), the Python shell starts the Node engine as a child process on `127.0.0.1:8788` and waits for its health check.
+With `DOT_AGENT_ENGINE=auto` (the `.env.example` default), the Python shell starts the Node engine as a child process on `127.0.0.1:8788` when `pi_engine/dist` and `node` are available, then waits for its health check. Otherwise it falls back to the in-process loop.
 
-Health check:
+Health check (liveness only):
 
 ```bash
 curl http://127.0.0.1:8787/health
+```
+
+Authenticated diagnostics, history and metrics:
+
+```bash
+TOKEN=<DOT_AUTH_TOKEN>
+curl -H "Authorization: Bearer $TOKEN" -H "X-Dot-Device: dev" \
+     http://127.0.0.1:8787/status
+curl -H "Authorization: Bearer $TOKEN" -H "X-Dot-Device: dev" \
+     'http://127.0.0.1:8787/history/conversations'
+curl -H "Authorization: Bearer $TOKEN" -H "X-Dot-Device: dev" \
+     'http://127.0.0.1:8787/history?conversation_id=default'
+# With DOT_DEVICE_TOKENS configured, the token identifies the device and
+# X-Dot-Device is not needed.
+curl -X DELETE -H "Authorization: Bearer $TOKEN" \
+     'http://127.0.0.1:8787/history?conversation_id=default'
 ```
 
 Run tests and lint:
@@ -76,13 +93,15 @@ All app settings use the `DOT_` prefix; OpenCode/DeepSeek settings use their can
 |---|---|---|
 | `DOT_HOST` / `DOT_PORT` | `0.0.0.0` / `8787` | HTTP/WebSocket bind address |
 | `DOT_WS_PATH` | `/ws` | WebSocket endpoint |
-| `DOT_AUTH_TOKEN` | empty | Shared secret; empty disables auth (dev only) |
+| `DOT_AUTH_TOKEN` | empty | Legacy shared secret; empty disables auth (dev only) |
+| `DOT_DEVICE_TOKENS` | empty | JSON map `{"android-abc":"token"}`; token binds the device |
 | `DOT_DB_PATH` | `data/dot_agent.db` | SQLite database path |
+| `DOT_HISTORY_RETENTION_DAYS` | `0` | Delete conversations/metrics older than N days (0 = keep) |
 | `OPENCODE_API_BASE` | `https://opencode.ai/zen/go/v1` | OpenAI-compatible gateway |
 | `OPENCODE_API_KEY` | — | API key (never commit) |
 | `DEEPSEEK_FAST_MODEL` | `deepseek-v4.1-flash` | Fast screen-decision model |
 | `DEEPSEEK_REASONING_MODEL` | `deepseek-v4-pro` | Reasoning / planning model |
-| `DOT_AGENT_ENGINE` | `python` (code) / `pi` (`.env.example`) | `pi` = Node/Pi engine; `python` = legacy loop |
+| `DOT_AGENT_ENGINE` | `auto` | `auto` = Pi when available, else Python; `pi` / `python` force one |
 | `DOT_PI_ENGINE_URL` | `http://127.0.0.1:8788` | Local Pi engine HTTP endpoint |
 | `DOT_PI_ENGINE_AUTOSTART` | `true` | Start the Node engine from the Python shell |
 | `DOT_PI_ENGINE_DIR` | `pi_engine` | Node engine directory (relative to backend cwd) |
@@ -178,7 +197,7 @@ The script:
 5. runs `uv sync --frozen --no-dev` (ARM64 wheels only, no local ML);
 6. runs `npm ci`, `npm run build`, and prunes dev dependencies in `pi_engine/`;
 7. enables `linger` and installs a **user-level** systemd service (`~/.config/systemd/user/do-agent.service`) with `Restart=always`, so no `sudo` is required;
-8. starts the service and checks `/health` (including `agent_engine=pi` and `pi_engine_ready=true`).
+8. starts the service and checks `/health`; verify the authenticated `/status` for `engine`/metrics.
 
 Manage it on the Pi:
 
@@ -191,13 +210,28 @@ journalctl --user-unit do-agent -f
 
 If `loginctl show-user "$USER" -p Linger` is not `yes`, run `loginctl enable-linger "$USER"` once so the service starts at boot.
 
-Android connects to:
+Android connects to (Bearer token in the header; query tokens are rejected):
 
 ```text
-ws://<pi-tailscale-ip>:8787/ws?token=<DOT_AUTH_TOKEN>
+ws://<pi-tailscale-ip>:8787/ws
 ```
 
 Restrict port `8787` to the tailnet (Tailscale ACLs / Pi firewall). Do not expose it to the public internet.
+
+## HTTP endpoints
+
+All of these require `Authorization: Bearer <token>`; with the legacy shared token they also need `X-Dot-Device: <device_id>`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | Liveness only: `{status, version}` |
+| GET | `/status` | Engine, models, security flags, devices, 7-day metrics |
+| GET | `/history/conversations` | Conversation list with counts and previews |
+| GET | `/history?conversation_id=&limit=&before_id=` | One conversation, ascending, pageable |
+| GET | `/history/export` | Export the device transcript |
+| DELETE | `/history?conversation_id=` | Delete one conversation, or all for the device |
+
+Conversations are isolated by `conversation_id`; scheduled briefings live in the fixed `briefings` conversation.
 
 ## Layout
 
@@ -206,8 +240,9 @@ backend/
 ├── pyproject.toml
 ├── .env.example
 ├── src/dot_agent/
-│   ├── main.py            # FastAPI app + lifespan
+│   ├── main.py            # FastAPI app + lifespan + HTTP history/status
 │   ├── config.py          # pydantic-settings
+│   ├── auth.py            # shared / per-device token resolution
 │   ├── protocol.py        # inbound/outbound message models
 │   ├── gateway.py         # WebSocket auth, handshake, dispatch
 │   ├── connection.py      # per-device connection, seq, outbox, heartbeat
