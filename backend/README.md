@@ -1,0 +1,129 @@
+# Dot Agent Backend
+
+Personal always-on mobile AI agent backend: FastAPI + WebSocket + DeepSeek (OpenCode Go) + SQLite + APScheduler.
+
+Designed to run on a Raspberry Pi 5 (ARM64, 4 GB RAM) behind Tailscale. All reasoning happens remotely; no local ML models or embeddings are used.
+
+## Architecture
+
+```text
+Android Dot (overlay + AccessibilityService)
+        │  WebSocket JSON (protocol/schema.md)
+        ▼
+FastAPI WebSocket gateway
+        │
+        ├── Agent runtime (ReAct tool-calling loop)
+        │      ├── fast model    deepseek-v4.1-flash   (screen-aware quick actions)
+        │      └── reasoning     deepseek-v4-pro       (multi-step planning)
+        │      └── high-risk interceptor → approval_request → Android UI
+        │
+        ├── SQLite (aiosqlite + FTS5)  conversations / preferences / app habits / tasks
+        └── APScheduler              cron jobs → proactive_push
+```
+
+## Requirements
+
+- Python >= 3.11
+- [uv](https://docs.astral.sh/uv/)
+- An OpenCode Go API key (OpenCode Zen console)
+
+## Local development (WSL / x86_64)
+
+```bash
+cd backend
+cp .env.example .env          # then fill OPENCODE_API_KEY and DOT_AUTH_TOKEN
+uv sync
+uv run uvicorn dot_agent.main:app --reload --host 0.0.0.0 --port 8787
+```
+
+Health check:
+
+```bash
+curl http://127.0.0.1:8787/health
+```
+
+Run tests and lint:
+
+```bash
+uv run pytest -q
+uv run ruff check .
+```
+
+## Configuration
+
+All app settings use the `DOT_` prefix; OpenCode/DeepSeek settings use their canonical names.
+
+| Variable | Default | Description |
+|---|---|---|
+| `DOT_HOST` / `DOT_PORT` | `0.0.0.0` / `8787` | HTTP/WebSocket bind address |
+| `DOT_WS_PATH` | `/ws` | WebSocket endpoint |
+| `DOT_AUTH_TOKEN` | empty | Shared secret; empty disables auth (dev only) |
+| `DOT_DB_PATH` | `data/dot_agent.db` | SQLite database path |
+| `OPENCODE_API_BASE` | `https://opencode.ai/zen/go/v1` | OpenAI-compatible gateway |
+| `OPENCODE_API_KEY` | — | API key (never commit) |
+| `DEEPSEEK_FAST_MODEL` | `deepseek-v4.1-flash` | Fast screen-decision model |
+| `DEEPSEEK_REASONING_MODEL` | `deepseek-v4-pro` | Reasoning / planning model |
+| `DOT_MAX_REACT_STEPS` | `6` | Max tool-calling iterations per request |
+| `DOT_HEARTBEAT_INTERVAL_S` | `25` | Server ping interval |
+| `DOT_HEARTBEAT_TIMEOUT_S` | `70` | Idle disconnect threshold |
+| `DOT_APPROVAL_TIMEOUT_S` | `120` | High-risk approval timeout (deny on expiry) |
+| `DOT_OUTBOX_LIMIT` | `50` | Reconnect replay buffer per device |
+| `DOT_SCHEDULER_TIMEZONE` | `Asia/Shanghai` | Cron timezone |
+
+## Protocol
+
+The single source of truth is [`../protocol/schema.md`](../protocol/schema.md). Both the Android client and this backend must be updated together when message fields, action enums, or event types change.
+
+## Raspberry Pi 5 deployment
+
+Prerequisites: Pi reachable over Tailscale, SSH key login works, `lijs` has sudo.
+
+```bash
+cd backend
+./scripts/deploy.sh
+```
+
+The script:
+
+1. verifies SSH connectivity;
+2. installs `uv` on the Pi if missing;
+3. rsyncs `backend/` (excluding `.venv`, `data`, `.env`);
+4. creates `.env` from `.env.example` on first deploy (then **fill in the API key and token**);
+5. runs `uv sync --frozen`;
+6. installs and starts `dot-agent.service` via systemd;
+7. checks `/health`.
+
+Then open `backend/.env` on the Pi and set `OPENCODE_API_KEY` + `DOT_AUTH_TOKEN`, and restart:
+
+```bash
+sudo systemctl restart dot-agent
+```
+
+Android connects to:
+
+```text
+ws://<pi-tailscale-ip>:8787/ws?token=<DOT_AUTH_TOKEN>
+```
+
+Restrict port `8787` to the tailnet (Tailscale ACLs / Pi firewall). Do not expose it to the public internet.
+
+## Layout
+
+```text
+backend/
+├── pyproject.toml
+├── .env.example
+├── src/dot_agent/
+│   ├── main.py            # FastAPI app + lifespan
+│   ├── config.py          # pydantic-settings
+│   ├── protocol.py        # inbound/outbound message models
+│   ├── connection.py      # per-device connection, seq, outbox, heartbeat
+│   ├── agent.py           # ReAct loop + tools
+│   ├── risk.py            # high-risk classifier / approval policy
+│   ├── llm.py             # OpenCode Go client + model router
+│   ├── memory.py          # aiosqlite + FTS5 store
+│   └── scheduler.py       # APScheduler cron jobs + proactive push
+├── systemd/do-agent.service
+├── scripts/deploy.sh
+└── tests/
+```

@@ -1,0 +1,68 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime configuration loaded from environment / .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="DOT_",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_name: str = "dot-agent"
+    app_version: str = "0.1.0"
+    host: str = "0.0.0.0"
+    port: int = 8787
+    ws_path: str = "/ws"
+    auth_token: str = ""
+    db_path: Path = Path("data/dot_agent.db")
+    log_level: str = "INFO"
+
+    opencode_api_base: str = Field(
+        default="https://opencode.ai/zen/go/v1",
+        validation_alias="OPENCODE_API_BASE",
+    )
+    opencode_api_key: str = Field(default="", validation_alias="OPENCODE_API_KEY")
+    fast_model: str = Field(
+        default="deepseek-v4.1-flash",
+        validation_alias="DEEPSEEK_FAST_MODEL",
+    )
+    reasoning_model: str = Field(
+        default="deepseek-v4-pro",
+        validation_alias="DEEPSEEK_REASONING_MODEL",
+    )
+
+    llm_timeout_s: float = 60.0
+    llm_max_tokens: int = 2048
+    max_react_steps: int = 6
+    max_actions_per_run: int = 8
+
+    heartbeat_interval_s: float = 25.0
+    heartbeat_timeout_s: float = 70.0
+    approval_timeout_s: float = 120.0
+    outbox_limit: int = 50
+    ws_max_message_bytes: int = 262_144
+    ui_max_nodes: int = 160
+
+    scheduler_timezone: str = "Asia/Shanghai"
+    proactive_max_chars: int = 500
+
+    @field_validator("ws_path")
+    @classmethod
+    def _normalize_ws_path(cls, value: str) -> str:
+        return value if value.startswith("/") else f"/{value}"
+
+    @property
+    def auth_required(self) -> bool:
+        return bool(self.auth_token)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
