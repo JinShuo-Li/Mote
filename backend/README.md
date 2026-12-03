@@ -101,7 +101,7 @@ Manage it on the Pi:
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 systemctl --user status do-agent
 systemctl --user restart do-agent
-journalctl --user -u do-agent -f
+journalctl --user-unit do-agent -f
 ```
 
 If `loginctl show-user "$USER" -p Linger` is not `yes`, run `loginctl enable-linger "$USER"` once so the service starts at boot.
