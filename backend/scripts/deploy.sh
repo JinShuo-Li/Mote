@@ -164,5 +164,5 @@ done
 printf '%s\n' "$HEALTH"
 
 log "deployment complete"
-echo "WebSocket: ws://${PI_HOST}:${DOT_PORT}/ws?token=<DOT_AUTH_TOKEN>"
+echo "WebSocket: ws://${PI_HOST}:${DOT_PORT}/ws (Authorization: Bearer <token>)"
 echo "Service:   ssh ${SSH_TARGET} 'export XDG_RUNTIME_DIR=/run/user/\\$(id -u); systemctl --user status ${SERVICE_NAME}'"

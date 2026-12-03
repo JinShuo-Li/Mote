@@ -21,5 +21,17 @@ NoNewPrivileges=true
 PrivateTmp=true
 UMask=0077
 
+# Hardening: the service only needs to write its SQLite database.
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/dot-agent/backend/data
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+
 [Install]
 WantedBy=default.target
