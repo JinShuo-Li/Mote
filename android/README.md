@@ -34,6 +34,7 @@ APK 位于 `app/build/outputs/apk/debug/app-debug.apk`（被 Git 忽略）。`lo
 - `ApprovalOverlay`：全屏顶层审批卡，展示动作、风险、`turn_id`、`expires_at` 和倒计时；无悬浮窗权限时在主界面审批。
 - 主界面：连接配置、连接状态、权限检测与授权跳转、屏幕感知/手机操作开关、最近对话、完整主动简报及脱敏日志。
 - `DotAccessibilityService`：默认关闭；开启后上报精简 `ui_tree`，密码框脱敏，敏感应用/安全窗口跳过；可执行 `tap` / `swipe` / `input_text` / `back` / `home` / `open_app`，动作绑定 `screen_id` 并支持 `action_id` 幂等。
+- `ActionFeedbackOverlay`：操作期间屏幕四边显示淡黄色柔光；tap 用淡黄光点标出目标，swipe 用移动光点和轨迹标出滑动路径，不拦截触摸。
 - 语音：通过系统 `RecognizerIntent` 一键转写并发送；未识别到服务时回退文本输入，不申请 `RECORD_AUDIO`。
 
 首次使用先打开主界面，按提示授予悬浮窗和通知权限，再启动常驻服务。点击“停止 / 打断”发送 `cancel`，服务端取消当前 Agent 任务并作废挂起审批。
