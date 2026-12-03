@@ -1,0 +1,82 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from dot_agent.memory import MemoryStore, TaskRecord
+
+
+@pytest.fixture
+async def store(tmp_path):
+    memory = MemoryStore(tmp_path / "test.db")
+    await memory.connect()
+    yield memory
+    await memory.close()
+
+
+async def test_messages_recent_order_and_dedup(store):
+    first = await store.add_message("dev", "user", "第一个问题", client_msg_id="c-1")
+    second = await store.add_message("dev", "assistant", "第一个回答")
+    duplicate = await store.add_message("dev", "user", "第一个问题", client_msg_id="c-1")
+    assert duplicate == first
+    assert second > first
+
+    messages = await store.recent_messages("dev")
+    assert [m.content for m in messages] == ["第一个问题", "第一个回答"]
+    assert await store.has_client_message("dev", "c-1")
+
+
+async def test_fts_search_chinese(store):
+    await store.add_message("dev", "user", "明天上午十点在会议室开项目评审会")
+    await store.add_message("dev", "user", "帮我买一杯咖啡")
+
+    hits = await store.search_messages("dev", "会议室")
+    assert len(hits) == 1
+    assert "会议室" in hits[0].content
+
+    # 2-char queries fall back to LIKE for trigram tokenizers.
+    short = await store.search_messages("dev", "咖啡")
+    assert len(short) == 1
+
+
+async def test_preferences(store):
+    await store.set_preference("dev", "city", "杭州")
+    await store.set_preference("dev", "city", "上海")
+    prefs = await store.get_preferences("dev")
+    assert prefs == {"city": "上海"}
+    await store.delete_preference("dev", "city")
+    assert await store.get_preferences("dev") == {}
+
+
+async def test_app_habits(store):
+    await store.record_app_action("dev", "com.tencent.mm", "微信", "open_app")
+    await store.record_app_action("dev", "com.tencent.mm", "微信", "open_app")
+    await store.record_app_action("dev", "com.eg.android.AlipayGphone", "支付宝", "open_app")
+    habits = await store.top_app_habits("dev")
+    assert habits[0]["package"] == "com.tencent.mm"
+    assert habits[0]["count"] == 2
+
+
+async def test_tasks_crud(store):
+    now = datetime.now(UTC).isoformat()
+    task = TaskRecord(
+        id="task-1",
+        device_id="dev",
+        name="早间简报",
+        cron="0 8 * * *",
+        prompt="汇总今天的日程和天气",
+        timezone="Asia/Shanghai",
+        enabled=True,
+        created_at=now,
+        last_run_at=None,
+    )
+    await store.add_task(task)
+    assert [t.id for t in await store.list_tasks("dev")] == ["task-1"]
+    assert [t.id for t in await store.enabled_tasks()] == ["task-1"]
+
+    await store.mark_task_run("task-1")
+    assert (await store.get_task("task-1")).last_run_at is not None
+
+    assert await store.set_task_enabled("dev", "task-1", False)
+    assert await store.enabled_tasks() == []
+    assert await store.delete_task("dev", "task-1")
+    assert await store.get_task("task-1") is None
