@@ -6,6 +6,8 @@ import com.dotagent.dot.data.SettingsStore
 import com.dotagent.dot.network.DotWebSocketClient
 import com.dotagent.dot.network.protocol.ActionResultData
 import com.dotagent.dot.network.protocol.DotEvent
+import com.dotagent.dot.state.ApprovalPhase
+import com.dotagent.dot.state.ApprovalPolicy
 import com.dotagent.dot.state.ChatMessage
 import com.dotagent.dot.state.DotStateStore
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +59,30 @@ class DotRuntime(context: Context) {
         return sent
     }
 
+    fun respondToApproval(approved: Boolean): Boolean {
+        val current = state.approval.value
+        if (current == null || current.phase != ApprovalPhase.ACTIVE) {
+            state.addLog("审批响应已忽略：卡片不再有效")
+            return false
+        }
+        val request = current.request
+        if (ApprovalPolicy.isExpired(request)) {
+            state.expireApproval(request.requestId, request.turnId, "审批已过期，操作已取消")
+            return false
+        }
+        val sent = client.sendApprovalResponse(request.requestId, approved, remember = false)
+        if (sent) {
+            state.resolveApproval(request.requestId, request.turnId, approved)
+        } else {
+            state.addLog("审批响应发送失败：WebSocket 尚未连接")
+        }
+        return sent
+    }
+
+    fun expireApproval(requestId: String, turnId: String, message: String = "审批已过期，操作已取消") {
+        state.expireApproval(requestId, turnId, message)
+    }
+
     private fun handleEvent(event: DotEvent) {
         when (event) {
             is DotEvent.ServerHello -> {
@@ -88,11 +114,20 @@ class DotRuntime(context: Context) {
                 client.acknowledge(event.seq)
             }
             is DotEvent.ApprovalRequest -> {
-                state.addLog("收到高危审批 ${event.data.requestId}（${event.data.turnId}）")
+                state.onApprovalRequest(event.data)
+                state.addLog("收到高危审批 ${event.data.requestId}（${event.data.turnId}），到期 ${event.data.expiresAt}")
                 client.acknowledge(event.seq)
             }
             is DotEvent.ApprovalExpired -> {
-                state.addLog("审批已失效：${event.data.message}")
+                val current = state.approval.value
+                if (current != null &&
+                    current.request.requestId == event.data.requestId &&
+                    current.request.turnId != event.data.turnId
+                ) {
+                    state.addLog("忽略轮次不匹配的审批过期通知：${event.data.turnId}")
+                } else {
+                    state.expireApproval(event.data.requestId, event.data.turnId, event.data.message)
+                }
                 client.acknowledge(event.seq)
             }
             is DotEvent.ProactivePush -> {

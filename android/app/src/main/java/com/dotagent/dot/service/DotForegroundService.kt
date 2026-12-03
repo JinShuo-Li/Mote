@@ -13,7 +13,9 @@ import com.dotagent.dot.DotRuntime
 import com.dotagent.dot.dotRuntime
 import com.dotagent.dot.network.LinkState
 import com.dotagent.dot.network.protocol.DotEvent
+import com.dotagent.dot.overlay.ApprovalOverlay
 import com.dotagent.dot.overlay.DotOverlayManager
+import com.dotagent.dot.state.ApprovalPhase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,6 +27,7 @@ class DotForegroundService : Service() {
     private lateinit var runtime: DotRuntime
     private lateinit var notifications: DotNotificationManager
     private lateinit var overlay: DotOverlayManager
+    private lateinit var approvalOverlay: ApprovalOverlay
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
@@ -33,17 +36,35 @@ class DotForegroundService : Service() {
         notifications = DotNotificationManager(this)
         notifications.createChannels()
         overlay = DotOverlayManager(this, runtime)
+        approvalOverlay = ApprovalOverlay(this, runtime)
         serviceScope.launch {
             runtime.client.status.collect { status ->
                 notifications.updateForeground(status.detail)
             }
         }
         serviceScope.launch {
+            runtime.state.approval.collect { approval ->
+                if (approval == null || approval.phase != ApprovalPhase.ACTIVE) {
+                    notifications.dismissApproval(approval?.request?.requestId)
+                }
+            }
+        }
+        serviceScope.launch {
             runtime.client.events.collect { event ->
-                if (event is DotEvent.ProactivePush) {
-                    if (!notifications.showProactivePush(event.data)) {
-                        runtime.state.addLog("通知权限未开启；简报已保留在对话与悬浮球提醒中")
+                when (event) {
+                    is DotEvent.ProactivePush -> {
+                        if (!notifications.showProactivePush(event.data)) {
+                            runtime.state.addLog("通知权限未开启；简报已保留在对话与悬浮球提醒中")
+                        }
                     }
+                    is DotEvent.ApprovalRequest -> {
+                        if (!Settings.canDrawOverlays(this@DotForegroundService)) {
+                            if (!notifications.showApprovalRequest(event.data)) {
+                                runtime.state.addLog("审批已保留在主界面；请开启通知或悬浮窗权限")
+                            }
+                        }
+                    }
+                    else -> Unit
                 }
             }
         }
@@ -76,6 +97,7 @@ class DotForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        approvalOverlay.destroy()
         overlay.destroy()
         runtime.client.disconnect()
         serviceScope.cancel()

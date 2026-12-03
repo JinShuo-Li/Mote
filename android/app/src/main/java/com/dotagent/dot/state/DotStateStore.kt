@@ -1,6 +1,7 @@
 package com.dotagent.dot.state
 
 import com.dotagent.dot.network.protocol.AgentStatusData
+import com.dotagent.dot.network.protocol.ApprovalRequestData
 import com.dotagent.dot.network.protocol.ProactivePushData
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,15 @@ data class LogEntry(
     val message: String,
 )
 
+enum class ApprovalPhase { ACTIVE, APPROVED, DENIED, EXPIRED }
+
+data class ApprovalUiState(
+    val request: ApprovalRequestData,
+    val expiresAt: Instant,
+    val phase: ApprovalPhase,
+    val message: String = "",
+)
+
 class DotStateStore {
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
@@ -41,6 +51,9 @@ class DotStateStore {
 
     private val _voiceDraft = MutableStateFlow("")
     val voiceDraft: StateFlow<String> = _voiceDraft.asStateFlow()
+
+    private val _approval = MutableStateFlow<ApprovalUiState?>(null)
+    val approval: StateFlow<ApprovalUiState?> = _approval.asStateFlow()
 
     fun addMessage(message: ChatMessage) {
         _messages.update { current ->
@@ -76,5 +89,46 @@ class DotStateStore {
 
     fun clearVoiceDraft() {
         _voiceDraft.value = ""
+    }
+
+    @Synchronized
+    fun onApprovalRequest(request: ApprovalRequestData) {
+        val expiresAt = ApprovalPolicy.expiresAt(request)
+        val expired = expiresAt == null || !Instant.now().isBefore(expiresAt)
+        _approval.value = ApprovalUiState(
+            request = request,
+            expiresAt = expiresAt ?: Instant.EPOCH,
+            phase = if (expired) ApprovalPhase.EXPIRED else ApprovalPhase.ACTIVE,
+            message = if (expired) "审批时间无效或已过期，未展示确认按钮" else "",
+        )
+        if (expired) addLog("拒绝展示无效或已过期的审批 ${request.requestId}")
+    }
+
+    @Synchronized
+    fun resolveApproval(requestId: String, turnId: String, approved: Boolean): Boolean {
+        val current = _approval.value ?: return false
+        if (current.phase != ApprovalPhase.ACTIVE ||
+            current.request.requestId != requestId ||
+            current.request.turnId != turnId
+        ) return false
+        if (ApprovalPolicy.isExpired(current.request)) {
+            _approval.value = current.copy(phase = ApprovalPhase.EXPIRED, message = "审批已过期，未发送响应")
+            return false
+        }
+        _approval.value = current.copy(
+            phase = if (approved) ApprovalPhase.APPROVED else ApprovalPhase.DENIED,
+            message = if (approved) "已批准，仅本次生效" else "已拒绝",
+        )
+        return true
+    }
+
+    @Synchronized
+    fun expireApproval(requestId: String, turnId: String, message: String): Boolean {
+        val current = _approval.value ?: return false
+        if (current.request.requestId != requestId || current.request.turnId != turnId) return false
+        if (current.phase == ApprovalPhase.EXPIRED && current.message == message) return true
+        _approval.value = current.copy(phase = ApprovalPhase.EXPIRED, message = message)
+        addLog("审批 $requestId（$turnId）已关闭：$message")
+        return true
     }
 }

@@ -22,7 +22,7 @@ The phone never runs a local LLM. The backend keeps one long-lived WebSocket per
 
 ## Status
 
-The **backend and WebSocket protocol are implemented and deployed**; the Android client is the next milestone. The agent loop now runs in a Node/Pi engine (`pi-agent-core` + `pi-ai`), wrapped by the Python FastAPI shell that owns the Android protocol, approvals, memory and scheduler.
+The **backend and WebSocket protocol are implemented and deployed**. The first minimal Android client is implemented with a deliberately reduced permission set. The agent loop now runs in a Node/Pi engine (`pi-agent-core` + `pi-ai`), wrapped by the Python FastAPI shell that owns the Android protocol, approvals, memory and scheduler.
 
 ## V1 security posture
 
@@ -61,7 +61,7 @@ dot-agent/
 │   ├── scripts/deploy.sh  # one-shot Tailscale SSH deployment
 │   ├── .env.example       # configuration template
 │   └── README.md          # backend details and operations
-└── android/               # Kotlin client (planned; developed on Windows, see AGENTS.md)
+└── android/               # Minimal Kotlin client (developed on Windows, see AGENTS.md)
 ```
 
 ## Quick start (backend, WSL / x86_64)
@@ -153,7 +153,7 @@ The suite covers protocol validation, risk classification/approval interception,
 
 ## Android client
 
-The Kotlin client will live in `android/` and is developed on Windows per [`AGENTS.md`](AGENTS.md). It implements the floating Dot overlay, AccessibilityService tree extraction, action execution, voice transcription, approval UI, and the WebSocket client described in the protocol. Until it is in place, the backend can be exercised with any WebSocket client that follows `protocol/schema.md`. Backend and protocol changes must land together with matching client changes.
+The Kotlin client lives in `android/` and is developed on Windows per [`AGENTS.md`](AGENTS.md). Its first safe release implements the WebSocket protocol, heartbeat/reconnect, a foreground service, floating Dot overlay, system voice transcription, proactive notifications, and turn-bound approval UI. It deliberately does **not** declare AccessibilityService or sensitive storage, contacts, SMS, camera, microphone, or location permissions; every incoming UI action is ignored and answered with `unsupported`. See [`android/README.md`](android/README.md) for CLI-only builds. Backend and protocol changes must land together with matching client changes.
 
 ## License
 

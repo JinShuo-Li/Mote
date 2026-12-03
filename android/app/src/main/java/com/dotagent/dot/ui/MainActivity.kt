@@ -1,9 +1,17 @@
 package com.dotagent.dot.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,48 +35,105 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.dotagent.dot.data.ServerPresets
 import com.dotagent.dot.dotRuntime
 import com.dotagent.dot.network.LinkState
 import com.dotagent.dot.service.DotForegroundService
+import com.dotagent.dot.service.DotNotificationManager
+import com.dotagent.dot.state.ApprovalPhase
+import com.dotagent.dot.state.ApprovalPolicy
 import com.dotagent.dot.ui.theme.DotTheme
+import com.dotagent.dot.voice.VoiceInputActivity
+import kotlinx.coroutines.delay
+import java.time.Instant
 
 class MainActivity : ComponentActivity() {
+    private val permissionsVersion = mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            DotTheme { MainScreen() }
+            DotTheme { MainScreen(permissionsVersion.intValue) }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        permissionsVersion.intValue++
+        dotRuntime.state.markPushRead()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dotRuntime.state.markPushRead()
     }
 }
 
 @Composable
-private fun MainScreen() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+private fun MainScreen(permissionVersion: Int) {
+    val context = LocalContext.current
     val runtime = context.dotRuntime
     val config by runtime.settings.config.collectAsState()
     val connection by runtime.client.status.collectAsState()
     val messages by runtime.state.messages.collectAsState()
     val logs by runtime.state.logs.collectAsState()
     val agentStatus by runtime.state.agentStatus.collectAsState()
+    val approval by runtime.state.approval.collectAsState()
+    val latestPush by runtime.state.latestPush.collectAsState()
+    val voiceDraft by runtime.state.voiceDraft.collectAsState()
 
     var serverUrl by remember { mutableStateOf(config.serverUrl) }
     var authToken by remember { mutableStateOf(config.authToken) }
     var draft by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf("") }
+    var approvalNow by remember { mutableStateOf(Instant.now()) }
+
+    val overlayGranted = remember(permissionVersion) { Settings.canDrawOverlays(context) }
+    val notificationsGranted = remember(permissionVersion) {
+        if (Build.VERSION.SDK_INT < 33) {
+            DotNotificationManager(context).canNotify()
+        } else {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED && DotNotificationManager(context).canNotify()
+        }
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
 
     LaunchedEffect(config) {
         serverUrl = config.serverUrl
         authToken = config.authToken
+    }
+    LaunchedEffect(voiceDraft) {
+        if (voiceDraft.isNotEmpty()) draft = voiceDraft
+    }
+    LaunchedEffect(approval?.request?.requestId, approval?.request?.turnId, approval?.phase) {
+        val active = approval ?: return@LaunchedEffect
+        if (active.phase != ApprovalPhase.ACTIVE) return@LaunchedEffect
+        while (true) {
+            approvalNow = Instant.now()
+            if (!approvalNow.isBefore(active.expiresAt)) {
+                runtime.expireApproval(active.request.requestId, active.request.turnId)
+                break
+            }
+            delay(200)
+        }
     }
 
     Column(
@@ -84,6 +149,90 @@ private fun MainScreen() {
             "极简安全客户端 · 不读取屏幕、不执行手机 UI 动作",
             style = MaterialTheme.typography.bodyMedium,
         )
+
+        approval?.let { current ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(
+                        "高危操作审批 · ${current.phase.asChinese()}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (current.phase == ApprovalPhase.ACTIVE) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    )
+                    Text(current.request.title, fontWeight = FontWeight.Bold)
+                    Text(current.request.reason)
+                    if (!current.request.summary.isNullOrBlank()) Text(current.request.summary.orEmpty())
+                    Text("待执行动作：${ApprovalPolicy.describeAction(current.request.action)}")
+                    Text(
+                        "request_id：${current.request.requestId}\nturn_id：${current.request.turnId}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    Text("expires_at：${current.request.expiresAt}", style = MaterialTheme.typography.bodySmall)
+                    if (current.phase == ApprovalPhase.ACTIVE) {
+                        val remaining = ApprovalPolicy.remainingSeconds(current.expiresAt, approvalNow)
+                        Text("剩余 ${remaining}s · 到期自动拒绝", color = MaterialTheme.colorScheme.error)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { runtime.respondToApproval(approved = true) }) {
+                                Text("批准（仅本次）")
+                            }
+                            OutlinedButton(onClick = { runtime.respondToApproval(approved = false) }) {
+                                Text("拒绝")
+                            }
+                        }
+                    } else if (current.message.isNotBlank()) {
+                        Text(current.message)
+                    }
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("权限与常驻服务", style = MaterialTheme.typography.titleMedium)
+                Text("悬浮窗权限：${if (overlayGranted) "已授权" else "未授权"}")
+                Button(onClick = {
+                    if (!overlayGranted) {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}"),
+                            ),
+                        )
+                    } else {
+                        DotForegroundService.start(context, DotForegroundService.ACTION_SHOW_OVERLAY)
+                    }
+                }) { Text(if (overlayGranted) "显示悬浮球" else "去开启悬浮窗权限") }
+
+                Text("通知权限：${if (notificationsGranted) "已授权" else "未授权"}")
+                OutlinedButton(onClick = {
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            },
+                        )
+                    }
+                }) { Text("检测并开启通知权限") }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { DotForegroundService.start(context) }) { Text("启动常驻服务") }
+                    OutlinedButton(onClick = {
+                        DotForegroundService.start(context, DotForegroundService.ACTION_STOP)
+                    }) { Text("停止服务") }
+                }
+                Text(
+                    "安全边界：不声明无障碍、存储、通讯录、短信、相机、定位或录音权限。语音由系统识别应用处理。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("后端连接", style = MaterialTheme.typography.titleMedium)
@@ -127,14 +276,21 @@ private fun MainScreen() {
                     }) { Text("保存并连接") }
                     OutlinedButton(onClick = { runtime.disconnect() }) { Text("断开") }
                 }
-                Button(onClick = { DotForegroundService.start(context) }) {
-                    Text("启动前台服务与悬浮球")
-                }
                 Text(
                     "状态：${connection.state.asChinese()} · ${connection.detail}",
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text("Agent：${agentStatus.state} ${agentStatus.detail}")
+            }
+        }
+
+        latestPush?.let { push ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(push.title.ifBlank { "Dot 主动简报" }, style = MaterialTheme.typography.titleMedium)
+                    Text(push.text)
+                    Text("类型：${push.kind} · message_id：${push.messageId}", style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
 
@@ -149,9 +305,10 @@ private fun MainScreen() {
                     minLines = 2,
                     maxLines = 4,
                 )
+                val connected = connection.state == LinkState.READY || connection.state == LinkState.CONNECTED
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        enabled = connection.state == LinkState.READY || connection.state == LinkState.CONNECTED,
+                        enabled = connected,
                         onClick = {
                             try {
                                 if (runtime.sendMessage(draft)) draft = ""
@@ -161,10 +318,14 @@ private fun MainScreen() {
                         },
                     ) { Text("发送") }
                     OutlinedButton(
-                        enabled = agentStatus.state != "idle",
-                        onClick = { runtime.cancelActiveTask() },
-                    ) { Text("停止 / 打断") }
+                        enabled = connected,
+                        onClick = { context.startActivity(Intent(context, VoiceInputActivity::class.java)) },
+                    ) { Text("语音识别并发送") }
                 }
+                OutlinedButton(
+                    enabled = agentStatus.state != "idle",
+                    onClick = { runtime.cancelActiveTask() },
+                ) { Text("停止 / 打断当前任务") }
                 Text(
                     "当前协议下发最终 agent_reply；思考与执行进度由 agent_status 实时展示。",
                     style = MaterialTheme.typography.bodySmall,
@@ -207,4 +368,11 @@ private fun LinkState.asChinese(): String = when (this) {
     LinkState.READY -> "已连接"
     LinkState.RECONNECTING -> "等待重连"
     LinkState.ERROR -> "连接错误"
+}
+
+private fun ApprovalPhase.asChinese(): String = when (this) {
+    ApprovalPhase.ACTIVE -> "等待确认"
+    ApprovalPhase.APPROVED -> "已批准"
+    ApprovalPhase.DENIED -> "已拒绝"
+    ApprovalPhase.EXPIRED -> "已过期"
 }
