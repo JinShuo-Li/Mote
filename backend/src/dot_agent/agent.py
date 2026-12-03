@@ -691,6 +691,10 @@ class AgentRuntime:
             action = ActionSpec(type=name, **args)  # type: ignore[arg-type]
         except Exception as exc:
             return {"error": f"动作参数非法：{exc}"}
+        if not state.capabilities.get("ui_actions"):
+            return {"error": "客户端未声明 ui_actions 能力，拒绝下发动作"}
+        if state.screen is not None:
+            action.screen_id = state.screen.screen_id
 
         signature = (
             f"{action.type}:{json.dumps(action.to_wire(), sort_keys=True, ensure_ascii=False)}"
@@ -808,10 +812,11 @@ class AgentRuntime:
             f"{item['action']} x{item['count']}"
             for item in habits
         )
+        screen_available = self.settings.screen_context_enabled and state.screen is not None
         screen_block = (
             json.dumps(_screen_summary(state.screen), ensure_ascii=False)
-            if state.screen
-            else "（当前未收到屏幕信息）"
+            if screen_available
+            else "（未启用屏幕感知，或当前未收到屏幕信息）"
         )
 
         if self.settings.enable_mobile_ui_control:
@@ -870,7 +875,7 @@ class AgentRuntime:
                 "即使你尝试调用 tap_node/tap/swipe/input_text/back/home/open_app，"
                 "也会被服务端拦截。"
             )
-            if state.screen is not None:
+            if screen_available:
                 screen_rule = (
                     "\n你可以读取当前屏幕，但不能操作手机。"
                     "请根据节点文本给出精确的分步指引，不要声称已经点击。\n"

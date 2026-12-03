@@ -18,9 +18,18 @@ def _frame(msg_type: str, data: dict) -> str:
 
 
 def test_parse_hello():
-    env = parse_client_message(_frame("hello", {"device_id": "android-test"}))
+    env = parse_client_message(
+        _frame(
+            "hello",
+            {
+                "device_id": "android-test",
+                "capabilities": {"screen_context": True, "ui_actions": False},
+            },
+        )
+    )
     assert env.type == "hello"
     assert env.data["device_id"] == "android-test"
+    assert env.data["capabilities"]["screen_context"] is True
 
 
 def test_parse_cancel():
@@ -58,7 +67,41 @@ def test_normalize_ui_tree_drops_empty_and_truncates():
     assert ctx.node_count == 2
 
 
+def test_secure_window_clears_nodes():
+    ctx = normalize_screen_context(
+        {
+            "screen": {"width": 1080, "height": 2400},
+            "secure_window": True,
+            "nodes": [
+                {"id": "n1", "text": "secret", "center": {"x": 1, "y": 2}},
+            ],
+        }
+    )
+    assert ctx.secure_window is True
+    assert ctx.nodes == []
+    assert ctx.truncated is False
+
+
+def test_password_flag_is_preserved():
+    ctx = normalize_screen_context(
+        {
+            "nodes": [
+                {
+                    "id": "n1",
+                    "text": "",
+                    "password": True,
+                    "editable": True,
+                    "center": {"x": 1, "y": 2},
+                }
+            ]
+        }
+    )
+    assert ctx.nodes[0].password is True
+
+
 def test_action_spec_validation():
+    wire = ActionSpec(type="tap", x=1, y=2, screen_id="scr-1").to_wire()
+    assert wire == {"type": "tap", "screen_id": "scr-1", "x": 1, "y": 2}
     assert ActionSpec(type="tap", x=1, y=2).to_wire() == {"type": "tap", "x": 1, "y": 2}
     with pytest.raises(ValueError):
         ActionSpec(type="tap")

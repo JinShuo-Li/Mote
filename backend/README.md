@@ -25,7 +25,8 @@ Node/Pi engine (pi-agent-core + pi-ai)
 
 The first release deliberately shrinks the execution boundary to the Raspberry Pi (the "cloud brain"):
 
-- **Mobile UI control is off by default.** `DOT_ENABLE_MOBILE_UI_CONTROL=false` removes every UI tool (`tap`, `swipe`, `input_text`, `back`, `home`, `open_app`) from the LLM tool list. Even if the model hallucinates one, the dispatcher blocks it with `{"status":"blocked","reason":"Mobile UI control is disabled by server security policy"}` and no WebSocket `action` frame is sent. The model is instructed to give natural-language steps instead.
+- **Screen context is off by default.** `DOT_SCREEN_CONTEXT_ENABLED=false` makes the server ignore `ui_tree`. The Android client also has its own local switch and only advertises `screen_context` in `hello` when enabled. Password fields are redacted and sensitive windows report `secure_window:true` with no nodes.
+- **Mobile UI control is off by default.** `DOT_ENABLE_MOBILE_UI_CONTROL=false` removes every UI tool (`tap_node`, `tap`, `swipe`, `input_text`, `back`, `home`, `open_app`) from the LLM tool list. Even if the model hallucinates one, the dispatcher blocks it and no WebSocket `action` frame is sent. The Android client must also enable its local switch and advertise `ui_actions`. Actions carry a `screen_id`; the client rejects stale actions.
 - **Scheduled routines are read-only by default.** `DOT_SCHEDULER_READ_ONLY=true` restricts `scheduled_routine` runs to `search_memory`, `list_tasks` and `reply`. Side-effect tools (`remember`, `schedule_task`, `cancel_task`) and all UI control are blocked, so a prompt injection in fetched content cannot mutate state. Results are only delivered as a `proactive_push` briefing.
 - **Approvals are short-lived and turn-bound.** `DOT_APPROVAL_TIMEOUT_SECONDS=60` is the default card lifetime; expired approvals are denied automatically. Every approval carries a `turn_id`; a new user instruction expires any pending approval from the previous turn and the server emits `approval_expired`.
 - **Legacy actions are safe to ignore.** A client that receives an `action`/ui_action while UI control is disabled should ignore it and return `action_result` with `status:"unsupported"`.
@@ -96,10 +97,54 @@ All app settings use the `DOT_` prefix; OpenCode/DeepSeek settings use their can
 | `DOT_HEARTBEAT_INTERVAL_S` | `25` | Server ping interval |
 | `DOT_HEARTBEAT_TIMEOUT_S` | `70` | Idle disconnect threshold |
 | `DOT_ENABLE_MOBILE_UI_CONTROL` | `false` | Expose mobile UI tools to the LLM and executor |
+| `DOT_SCREEN_CONTEXT_ENABLED` | `false` | Accept and use read-only `ui_tree` screen context |
 | `DOT_APPROVAL_TIMEOUT_SECONDS` | `60` | High-risk approval lifetime (deny on expiry) |
 | `DOT_SCHEDULER_READ_ONLY` | `true` | Restrict scheduled routines to read-only tools |
 | `DOT_OUTBOX_LIMIT` | `50` | Reconnect replay buffer per device |
 | `DOT_SCHEDULER_TIMEZONE` | `Asia/Shanghai` | Cron timezone |
+| `DOT_WEB_ENABLED` | `false` | Enable backend-only `web_search` / `web_fetch` |
+| `DOT_SEARCH_PROVIDER` | `searxng` | Search adapter; currently self-hosted SearXNG |
+| `DOT_SEARCH_BASE_URL` | `http://127.0.0.1:8888` | Local SearXNG endpoint |
+| `DOT_WEB_PROXY` | empty | Optional proxy used only by web tools |
+| `DOT_WEB_TIMEOUT_S` | `12` | Search/fetch timeout |
+| `DOT_WEB_MAX_BYTES` | `1048576` | Max download size |
+| `DOT_WEB_MAX_CHARS` | `8000` | Max extracted text returned to the model |
+| `DOT_WEB_MAX_RESULTS` | `5` | Search results per query |
+| `DOT_WEB_CACHE_TTL_S` | `900` | In-memory search/fetch cache TTL |
+| `DOT_WEB_ALLOW_PRIVATE` | `false` | Allow private targets; keep false |
+
+## Web tools (self-hosted SearXNG)
+
+`web_search` and `web_fetch` run **only on the Pi**. The phone never performs a
+search or fetches a page; it only receives the final Markdown reply.
+
+1. Run SearXNG on the Pi (default `127.0.0.1:8888`) and enable JSON output in
+   its `settings.yml`:
+
+   ```yaml
+   search:
+     formats:
+       - html
+       - json
+   ```
+
+2. Set `DOT_SEARCH_BASE_URL` to that instance. If outbound access needs a
+   proxy, set `DOT_WEB_PROXY`; this proxy applies only to web tools, not to
+   DeepSeek or the Android WebSocket.
+
+3. Set `DOT_WEB_ENABLED=true` and restart the service. Health output exposes
+   `web_enabled` and `web_proxy_configured`.
+
+Security controls:
+
+- SSRF guard rejects loopback, RFC1918, link-local, cloud metadata and the
+  Tailscale `100.64.0.0/10` range; redirects are validated and capped.
+- `web_fetch` only accepts URLs that appeared in the current user message or in
+  the current turn's search results.
+- Search/fetch results are capped, cached and treated as untrusted content in
+  the system prompt.
+- Scheduled routines may use web tools because they are read-only; they still
+  cannot control the phone or mutate memory/tasks.
 
 ## Protocol
 
@@ -162,6 +207,7 @@ backend/
 │   ├── pi_bridge.py       # Pi custom-tool bridge → approvals/actions/memory
 │   ├── risk.py            # high-risk classifier / approval policy
 │   ├── llm.py             # OpenCode Go client + model router
+│   ├── web.py             # SearXNG search + guarded page fetch
 │   ├── memory.py          # aiosqlite + FTS5 store
 │   └── scheduler.py       # APScheduler cron jobs + proactive push
 ├── pi_engine/             # Node/Pi agent engine (pi-agent-core + pi-ai)

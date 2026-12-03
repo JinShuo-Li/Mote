@@ -67,6 +67,7 @@ class DeviceState:
     outbox: OrderedDict[int, dict[str, Any]] = field(default_factory=OrderedDict)
     last_ack_seq: int = 0
     screen: ScreenContext | None = None
+    capabilities: dict[str, bool] = field(default_factory=dict)
     connection: Connection | None = None
     last_action_signature: str | None = None
     input_text_signatures: set[str] = field(default_factory=set)
@@ -368,6 +369,7 @@ class ConnectionManager:
                 self._devices[hello.device_id] = state
             old = state.connection
             state.connection = connection
+            state.capabilities = dict(hello.capabilities)
             state.last_ack_seq = max(state.last_ack_seq, hello.last_received_seq)
             connection.attach(state)
 

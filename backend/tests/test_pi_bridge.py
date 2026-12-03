@@ -56,6 +56,7 @@ def _settings(tmp_path, *, mobile: bool) -> Settings:
         db_path=tmp_path / "bridge.db",
         pi_engine_token="bridge-token",
         enable_mobile_ui_control=mobile,
+        screen_context_enabled=mobile,
         scheduler_read_only=True,
     )
 
@@ -90,7 +91,12 @@ def test_pi_bridge_blocks_mobile_when_disabled(tmp_path):
     app = create_app(_settings(tmp_path, mobile=False))
     with TestClient(app) as client:
         ctx = app.state.ctx
-        state = DeviceState(device_id="dev", screen=_screen(), current_turn_id="turn-1")
+        state = DeviceState(
+            device_id="dev",
+            screen=_screen(),
+            current_turn_id="turn-1",
+            capabilities={"screen_context": True, "ui_actions": True},
+        )
         connection = FakeConnection()
         state.connection = connection
         ctx.manager.devices["dev"] = state
@@ -102,11 +108,40 @@ def test_pi_bridge_blocks_mobile_when_disabled(tmp_path):
         assert connection.actions == []
 
 
+def test_pi_bridge_tap_node_resolves_center(tmp_path):
+    app = create_app(_settings(tmp_path, mobile=True))
+    with TestClient(app) as client:
+        ctx = app.state.ctx
+        state = DeviceState(
+            device_id="dev",
+            screen=_screen(),
+            current_turn_id="turn-1",
+            capabilities={"screen_context": True, "ui_actions": True},
+        )
+        connection = FakeConnection()
+        state.connection = connection
+        ctx.manager.devices["dev"] = state
+
+        response = _post(client, _payload("tap_node", {"node_id": "n-send"}))
+        assert response.status_code == 200
+        assert response.json()["ok"] is True
+        action = connection.actions[0]
+        assert action.type == "tap"
+        assert action.x == 975
+        assert action.y == 2250
+        assert action.node_id == "n-send"
+
+
 def test_pi_bridge_executes_approved_action(tmp_path):
     app = create_app(_settings(tmp_path, mobile=True))
     with TestClient(app) as client:
         ctx = app.state.ctx
-        state = DeviceState(device_id="dev", screen=_screen(), current_turn_id="turn-1")
+        state = DeviceState(
+            device_id="dev",
+            screen=_screen(),
+            current_turn_id="turn-1",
+            capabilities={"screen_context": True, "ui_actions": True},
+        )
         connection = FakeConnection()
         state.connection = connection
         ctx.manager.devices["dev"] = state
@@ -128,7 +163,12 @@ def test_pi_bridge_rejects_stale_turn(tmp_path):
     app = create_app(_settings(tmp_path, mobile=True))
     with TestClient(app) as client:
         ctx = app.state.ctx
-        state = DeviceState(device_id="dev", screen=_screen(), current_turn_id="turn-2")
+        state = DeviceState(
+            device_id="dev",
+            screen=_screen(),
+            current_turn_id="turn-2",
+            capabilities={"screen_context": True, "ui_actions": True},
+        )
         connection = FakeConnection()
         state.connection = connection
         ctx.manager.devices["dev"] = state

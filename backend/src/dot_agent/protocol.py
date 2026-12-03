@@ -147,6 +147,7 @@ class UINode(BaseModel):
     enabled: bool = True
     editable: bool = False
     focused: bool = False
+    password: bool = False
     bounds: NodeBounds | None = None
     center: NodeCenter
 
@@ -164,6 +165,7 @@ class ScreenContext(BaseModel):
     nodes: list[UINode] = Field(default_factory=list)
     truncated: bool = False
     node_count: int | None = None
+    secure_window: bool = False
 
 
 def normalize_screen_context(data: dict[str, Any], max_nodes: int = 160) -> ScreenContext:
@@ -194,8 +196,13 @@ def normalize_screen_context(data: dict[str, Any], max_nodes: int = 160) -> Scre
             break
 
     payload = dict(data)
+    secure = bool(data.get("secure_window"))
+    if secure:
+        cleaned = []
     payload["nodes"] = cleaned
-    payload["truncated"] = bool(data.get("truncated")) or len(cleaned) < len(original_nodes)
+    payload["truncated"] = (
+        False if secure else bool(data.get("truncated")) or len(cleaned) < len(original_nodes)
+    )
     payload["node_count"] = data.get("node_count") or len(original_nodes)
     try:
         return ScreenContext.model_validate(payload)
@@ -210,6 +217,7 @@ class HelloData(BaseModel):
     platform: Literal["android"] = "android"
     app_version: str = ""
     last_received_seq: int = Field(default=0, ge=0)
+    capabilities: dict[str, bool] = Field(default_factory=dict)
 
 
 class UserMessageData(BaseModel):
@@ -257,6 +265,7 @@ class ActionSpec(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     type: ActionType
+    screen_id: str | None = None
     x: int | None = None
     y: int | None = None
     target_text: str | None = None

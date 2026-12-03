@@ -215,6 +215,11 @@ class PiToolBridge:
                 "ok": False,
                 "error": "turn expired or superseded; do not execute the old action",
             }
+        if not state.capabilities.get("ui_actions"):
+            return {
+                "ok": False,
+                "error": "client did not declare ui_actions capability",
+            }
         connection = state.connection
 
         if tool == "tap_node":
@@ -237,6 +242,8 @@ class PiToolBridge:
             action = ActionSpec(type=tool, **args)  # type: ignore[arg-type]
         except Exception as exc:
             return {"ok": False, "error": f"invalid action: {exc}"}
+        if state.screen is not None:
+            action.screen_id = state.screen.screen_id
 
         if action.type in ("tap", "swipe", "input_text") and state.screen is None:
             return {

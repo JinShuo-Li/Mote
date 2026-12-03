@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     # Security posture (v1): mobile UI automation is off by default and
     # scheduled routines are read-only unless explicitly relaxed.
     enable_mobile_ui_control: bool = False
+    screen_context_enabled: bool = False
     approval_timeout_seconds: int = Field(default=60, ge=1, le=3600)
     scheduler_read_only: bool = True
 

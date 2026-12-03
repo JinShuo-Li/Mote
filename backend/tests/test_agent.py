@@ -128,7 +128,11 @@ def _screen() -> ScreenContext:
 @pytest.fixture
 async def env(tmp_path):
     # Existing UI-flow tests exercise the explicitly-enabled mode.
-    settings = Settings(_env_file=None, enable_mobile_ui_control=True)
+    settings = Settings(
+        _env_file=None,
+        enable_mobile_ui_control=True,
+        screen_context_enabled=True,
+    )
     memory = MemoryStore(tmp_path / "agent.db")
     await memory.connect()
     scheduler = TaskScheduler(settings, memory)
@@ -180,7 +184,11 @@ async def test_high_risk_action_requires_and_passes_approval(env):
             _reply("已发送。"),
         ]
     )
-    state = DeviceState(device_id="dev", screen=_screen())
+    state = DeviceState(
+        device_id="dev",
+        screen=_screen(),
+        capabilities={"screen_context": True, "ui_actions": True},
+    )
     connection = FakeConnection(state, approve=True)
 
     await runtime.handle_user_message(
@@ -204,7 +212,11 @@ async def test_denied_action_is_not_executed(env):
             _reply("已取消。"),
         ]
     )
-    state = DeviceState(device_id="dev", screen=_screen())
+    state = DeviceState(
+        device_id="dev",
+        screen=_screen(),
+        capabilities={"screen_context": True, "ui_actions": True},
+    )
     connection = FakeConnection(state, approve=False)
 
     await runtime.handle_user_message(
@@ -226,7 +238,11 @@ async def test_duplicate_sensitive_action_is_skipped(env):
             _reply("已发送。"),
         ]
     )
-    state = DeviceState(device_id="dev", screen=_screen())
+    state = DeviceState(
+        device_id="dev",
+        screen=_screen(),
+        capabilities={"screen_context": True, "ui_actions": True},
+    )
     connection = FakeConnection(state, approve=True)
 
     await runtime.handle_user_message(
@@ -298,7 +314,11 @@ async def test_mobile_ui_tools_hidden_and_blocked_by_default(secure_env):
             _reply("我无法直接操作手机，请手动点击发送。"),
         ]
     )
-    state = DeviceState(device_id="dev", screen=_screen())
+    state = DeviceState(
+        device_id="dev",
+        screen=_screen(),
+        capabilities={"screen_context": True, "ui_actions": True},
+    )
     connection = FakeConnection(state)
 
     await runtime.handle_user_message(

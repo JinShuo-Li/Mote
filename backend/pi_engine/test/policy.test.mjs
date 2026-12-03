@@ -26,9 +26,17 @@ test("interactive with mobile disabled has no UI tools", () => {
 
 test("interactive with mobile enabled exposes UI tools", () => {
   const toolNames = names({ mobile_ui: true, read_only: false, origin: "user_interactive" });
-  for (const name of ["tap", "swipe", "input_text", "back", "home", "open_app"]) {
+  for (const name of ["tap_node", "tap", "swipe", "input_text", "back", "home", "open_app"]) {
     assert.equal(toolNames.has(name), true, name);
   }
+});
+
+test("web tools are exposed only when enabled", () => {
+  const withoutWeb = names({ mobile_ui: false, read_only: false, web: false, origin: "user_interactive" });
+  assert.equal(withoutWeb.has("web_search"), false);
+  const withWeb = names({ mobile_ui: false, read_only: false, web: true, origin: "user_interactive" });
+  assert.equal(withWeb.has("web_search"), true);
+  assert.equal(withWeb.has("web_fetch"), true);
 });
 
 test("scheduled read-only routine only gets read-only tools", () => {

@@ -190,6 +190,11 @@ class WebSocketGateway:
         state = connection.state
         if state is None:
             return
+        if not self.settings.screen_context_enabled:
+            return
+        if not state.capabilities.get("screen_context"):
+            logger.debug("ignoring ui_tree from a client without screen_context capability")
+            return
         try:
             state.screen = normalize_screen_context(data, self.settings.ui_max_nodes)
         except ProtocolError as exc:

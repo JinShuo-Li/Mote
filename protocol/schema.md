@@ -96,7 +96,8 @@
     "device_id": "android-pixel-8",
     "platform": "android",
     "app_version": "0.1.0",
-    "last_received_seq": 41
+    "last_received_seq": 41,
+    "capabilities": { "screen_context": true, "ui_actions": false }
   }
 }
 ```
@@ -107,6 +108,8 @@
 | `platform` | string | 是 | 当前固定 `android` |
 | `app_version` | string | 是 | 客户端版本 |
 | `last_received_seq` | int | 否 | 本地已处理的最大服务端 `seq`，首次连接为 0 |
+| `capabilities.screen_context` | bool | 否 | 客户端是否已开启屏幕感知；未声明时服务端忽略 `ui_tree` |
+| `capabilities.ui_actions` | bool | 否 | 客户端是否已开启手机操作；未声明时服务端拒绝下发 `action` |
 
 ### 3.2 `user_message`
 
@@ -159,12 +162,14 @@
         "enabled": true,
         "editable": false,
         "focused": false,
+        "password": false,
         "bounds": { "left": 900, "top": 2200, "right": 1050, "bottom": 2300 },
         "center": { "x": 975, "y": 2250 }
       }
     ],
     "truncated": false,
-    "node_count": 1
+    "node_count": 1,
+    "secure_window": false
   }
 }
 ```
@@ -184,10 +189,12 @@
 | `nodes[].enabled` | bool | 是 | 是否可用 |
 | `nodes[].editable` | bool | 否 | 是否可输入 |
 | `nodes[].focused` | bool | 否 | 是否获得焦点 |
+| `nodes[].password` | bool | 否 | 是否为密码框；为 `true` 时 `text` 与 `desc` 必须为空 |
 | `nodes[].bounds` | object | 是 | `{left, top, right, bottom}` 屏幕像素坐标 |
 | `nodes[].center` | object | 是 | `{x, y}` 可点击中心点，服务端动作坐标即用此值 |
 | `truncated` | bool | 是 | 是否因数量/长度限制被截断 |
 | `node_count` | int | 否 | 截断前的原始节点数量 |
+| `secure_window` | bool | 否 | 当前为敏感/安全窗口；为 `true` 时 `nodes` 必须为空 |
 
 采集建议：过滤不可见、无文本且不可点击的容器节点；单节点文本截断到 200 字符；整条消息建议 < 256 KB。
 
@@ -363,6 +370,7 @@ Agent 的最终文本回复。
     "reason": "点击微信输入框",
     "action": {
       "type": "tap",
+      "screen_id": "scr-20261203-140100",
       "x": 540,
       "y": 2200,
       "target_text": "输入框",
@@ -376,6 +384,7 @@ Agent 的最终文本回复。
 
 | `action.type` | 参数 | 说明 |
 |---|---|---|
+| 公共字段 | `screen_id?:string` | 动作绑定的最新屏幕快照；客户端在屏幕已变化时必须拒绝执行 |
 | `tap` | `x:int, y:int, target_text?:string, node_id?:string` | 点击坐标 `(x, y)` |
 | `swipe` | `start_x:int, start_y:int, end_x:int, end_y:int, duration_ms?:int` | 滑动，默认 300ms |
 | `input_text` | `text:string, submit?:bool` | 向当前焦点输入框输入文本；`submit=true` 时输入后回车 |
@@ -586,5 +595,9 @@ Agent 的最终文本回复。
 - 客户端不得在 `user_message` 中发送密码、验证码等敏感明文；服务端不会在日志中记录 `input_text` 的完整内容。
 - 服务端不信任客户端上报的坐标，但动作坐标必须来自最近一次 `ui_tree` 的节点中心点或模型明确给出的屏幕坐标。
 - 默认配置下服务端不会下发任何移动端 UI 动作；客户端收到遗留动作应回 `unsupported` 且不执行。
+- 屏幕感知默认关闭；客户端必须在 `hello.capabilities.screen_context=true` 且本地开关开启时才上报 `ui_tree`，服务端也需开启 `DOT_SCREEN_CONTEXT_ENABLED`。
+- 手机操作默认关闭；客户端必须在 `hello.capabilities.ui_actions=true` 且本地开关开启时才执行动作，服务端也需开启 `DOT_ENABLE_MOBILE_UI_CONTROL`。
+- 密码框的 `text`/`desc` 必须清空并标记 `password:true`；敏感窗口上报 `secure_window:true` 且 `nodes:[]`，不得上报旧屏幕内容。
+- 服务端动作坐标应优先来自节点 `center`；推荐使用节点 ID 绑定目标，客户端必须校验 `screen_id` 与当前屏幕一致。
 - 所有持久消息都有 `seq`；客户端必须幂等处理重复补发（按 `seq`/`message_id` 去重）。
 - 新字段只做向后兼容的增量添加；删除或重命名字段必须提升 `v`。

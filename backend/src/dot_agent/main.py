@@ -133,6 +133,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if settings.agent_engine == "pi"
             else False,
             "mobile_ui_control": settings.enable_mobile_ui_control,
+            "screen_context_enabled": settings.screen_context_enabled,
+            "web_enabled": settings.web_enabled,
+            "web_proxy_configured": bool(settings.web_proxy),
             "scheduler_read_only": settings.scheduler_read_only,
             "approval_timeout_seconds": settings.approval_timeout_seconds,
             "devices": manager.connected_devices(),
