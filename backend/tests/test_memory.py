@@ -56,6 +56,51 @@ async def test_app_habits(store):
     assert habits[0]["count"] == 2
 
 
+async def test_conversation_isolation_and_summary(store):
+    await store.add_message("dev", "user", "第一段", conversation_id="conv-a")
+    await store.add_message("dev", "assistant", "回答一段", conversation_id="conv-a")
+    await store.add_message("dev", "user", "第二段", conversation_id="conv-b")
+
+    recent_a = await store.recent_messages("dev", conversation_id="conv-a")
+    assert [m.content for m in recent_a] == ["第一段", "回答一段"]
+    recent_b = await store.recent_messages("dev", conversation_id="conv-b")
+    assert [m.content for m in recent_b] == ["第二段"]
+
+    conversations = await store.list_conversations("dev")
+    assert {item["conversation_id"] for item in conversations} == {"conv-a", "conv-b"}
+
+    await store.set_summary("dev", "conv-a", "用户问过第一段", covered_until_id=2)
+    summary, covered = await store.get_summary("dev", "conv-a")
+    assert summary == "用户问过第一段"
+    assert covered == 2
+
+    assert await store.delete_conversation("dev", "conv-a") == 2
+    assert await store.recent_messages("dev", conversation_id="conv-a") == []
+
+
+async def test_metrics_summary(store):
+    for index in range(3):
+        await store.record_turn_metric(
+            "dev",
+            conversation_id="conv-a",
+            turn_id=f"turn-{index}",
+            mode="fast",
+            model="deepseek-v4.1-flash",
+            outcome="stop" if index < 2 else "error",
+            steps=2,
+            tool_calls=1,
+            action_calls=0,
+            latency_ms=100 + index * 10,
+            prompt_tokens=10,
+            completion_tokens=5,
+        )
+    metrics = await store.metrics_summary("dev")
+    assert metrics["turns"] == 3
+    assert metrics["success_rate"] == pytest.approx(0.667)
+    assert metrics["tokens"] == {"prompt": 30, "completion": 15}
+    assert metrics["latency_ms_p95"] >= metrics["latency_ms_avg"]
+
+
 async def test_tasks_crud(store):
     now = datetime.now(UTC).isoformat()
     task = TaskRecord(

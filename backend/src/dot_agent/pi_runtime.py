@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from dot_agent.agent import AgentOrigin, AgentRuntime
+from dot_agent.agent import AgentOrigin, AgentRuntime, TurnStats, _add_usage
 from dot_agent.config import Settings
 from dot_agent.connection import Connection, DeviceState
 from dot_agent.llm import AgentMode, LLMClient, LLMError, ModelChoice
@@ -37,24 +37,29 @@ class PiAgentRuntime(AgentRuntime):
         message: UserMessageData,
         turn_id: str,
         origin: AgentOrigin,
-    ) -> None:
+        conversation_id: str,
+        stats: TurnStats,
+    ) -> tuple[ModelChoice, str]:
         state.last_action_signature = None
         state.input_text_signatures.clear()
 
         choice = self.router.choose(message.text, has_ui=state.screen is not None)
         logger.info(
-            "pi agent mode=%s model=%s reason=%s device=%s origin=%s",
+            "pi agent mode=%s model=%s reason=%s device=%s origin=%s conv=%s",
             choice.mode,
             choice.model,
             choice.reason,
             state.device_id,
             origin,
+            conversation_id,
         )
-        system_prompt = await self._pi_system_prompt(state, message, origin)
+        system_prompt = await self._pi_system_prompt(state, message, origin, conversation_id)
+        tools = self.tools_for(origin)
         payload = {
             "request_id": new_message_id("pi"),
             "device_id": state.device_id,
             "turn_id": turn_id,
+            "conversation_id": conversation_id,
             "mode": choice.mode.value,
             "model": choice.model,
             "thinking_level": (
@@ -64,10 +69,11 @@ class PiAgentRuntime(AgentRuntime):
             ),
             "system_prompt": system_prompt,
             "user_text": message.text,
+            # Python owns the tool schema; the Node engine only executes it.
+            "tools": [tool["function"] for tool in tools],
             "policy": {
                 "mobile_ui": self.settings.enable_mobile_ui_control,
-                "read_only": origin == "scheduled_routine"
-                and self.settings.scheduler_read_only,
+                "read_only": origin == "scheduled_routine" and self.settings.scheduler_read_only,
                 "web": self.settings.web_enabled,
                 "origin": origin,
             },
@@ -80,6 +86,11 @@ class PiAgentRuntime(AgentRuntime):
         except PiEngineError as exc:
             raise LLMError(f"Pi engine unavailable: {exc}", retryable=True) from exc
 
+        tool_calls = int(result.get("tool_calls") or 0)
+        stats.tool_calls = tool_calls
+        stats.steps = tool_calls + 1
+        _add_usage(stats, result)
+
         text = str(result.get("text") or "").strip()
         if not text:
             text = "我暂时没能生成回复，请换一种说法再试。"
@@ -90,13 +101,24 @@ class PiAgentRuntime(AgentRuntime):
             choice.mode,
             message.client_msg_id,
             "stop",
+            conversation_id=conversation_id,
         )
+        return choice, "stop"
 
     async def _pi_system_prompt(
-        self, state: DeviceState, message: UserMessageData, origin: AgentOrigin
+        self,
+        state: DeviceState,
+        message: UserMessageData,
+        origin: AgentOrigin,
+        conversation_id: str,
     ) -> str:
         base = await self._build_system_prompt(state, origin)
-        recent = await self.memory.recent_messages(state.device_id, limit=12)
+        summary, _covered = await self.memory.get_summary(state.device_id, conversation_id)
+        if summary:
+            base += f"\n\n本对话较早内容的摘要（仅供理解上下文）：\n{summary}\n"
+        recent = await self.memory.recent_messages(
+            state.device_id, limit=12, conversation_id=conversation_id
+        )
         if (
             recent
             and recent[-1].role == "user"
@@ -104,9 +126,7 @@ class PiAgentRuntime(AgentRuntime):
         ):
             recent = recent[:-1]
         if recent:
-            history = "\n".join(
-                f"{item.role}: {item.content[:1000]}" for item in recent[-10:]
-            )
+            history = "\n".join(f"{item.role}: {item.content[:1000]}" for item in recent[-10:])
             base += f"\n\n最近对话（仅作上下文，不要重复）：\n{history}"
         return base
 
@@ -115,7 +135,8 @@ class PiAgentRuntime(AgentRuntime):
     ) -> str:
         if origin != "scheduled_routine":
             logger.warning(
-                "Pi run_scheduled_routine origin=%s overridden to scheduled_routine", origin
+                "Pi run_scheduled_routine origin=%s overridden to scheduled_routine",
+                origin,
             )
         origin = "scheduled_routine"
         fallback = f"⏰ {task.name}：{task.prompt}"
@@ -125,11 +146,13 @@ class PiAgentRuntime(AgentRuntime):
             "request_id": new_message_id("pi-routine"),
             "device_id": task.device_id,
             "turn_id": new_message_id("routine"),
+            "conversation_id": "briefings",
             "mode": choice.mode.value,
             "model": choice.model,
             "thinking_level": self.settings.reasoning_effort,
             "system_prompt": system_prompt,
             "user_text": "请根据以上任务生成一条简洁的中文简报。",
+            "tools": [tool["function"] for tool in self.tools_for("scheduled_routine")],
             "policy": {
                 "mobile_ui": False,
                 "read_only": self.settings.scheduler_read_only,
@@ -144,6 +167,6 @@ class PiAgentRuntime(AgentRuntime):
             result = await self.pi.run(payload)
         except PiEngineError:
             logger.warning("Pi routine generation failed; using fallback", exc_info=True)
-            return fallback[: self._proactive_limit()]
+            return await self._persist_briefing(task, fallback)
         text = str(result.get("text") or "").strip()
-        return (text or fallback)[: self._proactive_limit()]
+        return await self._persist_briefing(task, text or fallback)

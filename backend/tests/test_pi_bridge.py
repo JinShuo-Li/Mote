@@ -197,9 +197,7 @@ def test_pi_bridge_routine_is_read_only(tmp_path):
 def test_pi_bridge_memory_and_tasks(tmp_path):
     app = create_app(_settings(tmp_path, mobile=True))
     with TestClient(app) as client:
-        remembered = _post(
-            client, _payload("remember", {"key": "city", "value": "杭州"})
-        )
+        remembered = _post(client, _payload("remember", {"key": "city", "value": "杭州"}))
         assert remembered.json()["ok"] is True
 
         recalled = _post(client, _payload("search_memory", {"query": "杭州"}))

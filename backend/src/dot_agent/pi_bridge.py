@@ -83,9 +83,7 @@ class PiToolBridge:
             query = str(args.get("query", "")).strip()
             messages = await self.memory.search_messages(device_id, query, limit=5)
             prefs = await self.memory.get_preferences(device_id)
-            matched = {
-                key: value for key, value in prefs.items() if query in key or query in value
-            }
+            matched = {key: value for key, value in prefs.items() if query in key or query in value}
             return {
                 "ok": True,
                 "result": {
@@ -256,9 +254,7 @@ class PiToolBridge:
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
 
-        signature = (
-            f"{action.type}:{json.dumps(args, sort_keys=True, ensure_ascii=False)}"
-        )
+        signature = f"{action.type}:{json.dumps(args, sort_keys=True, ensure_ascii=False)}"
         if state.last_action_signature == signature:
             return {
                 "ok": True,
@@ -278,7 +274,9 @@ class PiToolBridge:
                     },
                 }
 
-        assessment = assess_action(action, state.screen, user_text)
+        assessment = assess_action(
+            action, state.screen, user_text, recent=state.recent_action_types
+        )
         if assessment.requires_approval:
             await self._status(connection, "waiting_approval", assessment.title)
             try:
@@ -320,6 +318,7 @@ class PiToolBridge:
             state.last_action_signature = signature
             if action.type == "input_text":
                 state.input_text_signatures.add(signature)
+            state.recent_action_types.append(action.type)
             await self._record_habit(device_id, state)
 
         payload: dict[str, Any] = {
@@ -333,9 +332,7 @@ class PiToolBridge:
 
     async def _status(self, connection: Any, state_name: str, detail: str) -> None:
         with contextlib.suppress(Exception):
-            await connection.send_transient(
-                "agent_status", {"state": state_name, "detail": detail}
-            )
+            await connection.send_transient("agent_status", {"state": state_name, "detail": detail})
 
     async def _record_habit(self, device_id: str, state: Any) -> None:
         if state.screen is None or not state.screen.app.package:

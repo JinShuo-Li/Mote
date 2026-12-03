@@ -59,9 +59,7 @@ class PiEngineClient:
             )
         node = shutil.which(self.settings.pi_engine_node)
         if node is None:
-            raise PiEngineError(
-                f"Node executable not found: {self.settings.pi_engine_node}"
-            )
+            raise PiEngineError(f"Node executable not found: {self.settings.pi_engine_node}")
 
         parsed = urlsplit(self.base_url)
         host = parsed.hostname or "127.0.0.1"

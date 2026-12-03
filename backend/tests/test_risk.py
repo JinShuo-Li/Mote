@@ -110,6 +110,48 @@ def test_search_submit_is_low():
     assert assess_action(action, screen).level is RiskLevel.LOW
 
 
+def test_confirm_tap_in_payment_app_is_high_without_user_text():
+    screen = _screen("支付宝", "com.eg.android.AlipayGphone")
+    action = ActionSpec(type="tap", x=540, y=1200, target_text="确定")
+    result = assess_action(action, screen, "看看余额")
+    assert result.level is RiskLevel.HIGH
+    assert "payment" in result.categories
+
+
+def test_amount_input_in_payment_app_is_high():
+    screen = _screen("支付宝", "com.eg.android.AlipayGphone")
+    action = ActionSpec(type="input_text", text="88.00", target_text="金额")
+    result = assess_action(action, screen)
+    assert result.level is RiskLevel.HIGH
+    assert "payment" in result.categories
+
+
+def test_bounds_containment_beats_centre_distance():
+    screen = ScreenContext(
+        app=ForegroundApp(package="com.tencent.mm", name="微信"),
+        nodes=[
+            UINode(
+                id="n-settings",
+                text="设置",
+                clickable=True,
+                bounds=None,
+                center=NodeCenter(x=100, y=100),
+            ),
+            UINode(
+                id="n-send",
+                text="发送",
+                clickable=True,
+                bounds={"left": 0, "top": 200, "right": 1100, "bottom": 2400},
+                center=NodeCenter(x=550, y=1300),
+            ),
+        ],
+    )
+    # Far from both centres, but inside the large "发送" button.
+    action = ActionSpec(type="tap", x=1000, y=2300)
+    result = assess_action(action, screen)
+    assert result.level is RiskLevel.HIGH
+    assert "send" in result.categories
+
 
 def test_approval_expiry_helpers():
     now = datetime(2026, 1, 1, tzinfo=UTC)

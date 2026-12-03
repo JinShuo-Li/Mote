@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import secrets
 from collections.abc import Awaitable, Callable
 
 from fastapi import WebSocket
 from starlette.websockets import WebSocketDisconnect
 
+from dot_agent.auth import auth_required, bearer_token, device_for_token
 from dot_agent.config import Settings
 from dot_agent.connection import Connection, ConnectionClosed, ConnectionManager
 from dot_agent.protocol import (
@@ -45,7 +45,8 @@ class WebSocketGateway:
         self.on_user_message = handler
 
     async def endpoint(self, websocket: WebSocket) -> None:
-        if not self._authorized(websocket):
+        ok, bound_device = self._authenticate(websocket)
+        if not ok:
             await websocket.accept()
             await websocket.close(code=4004, reason="unauthorized")
             logger.warning("rejected websocket connection: bad token")
@@ -56,6 +57,14 @@ class WebSocketGateway:
         try:
             hello = await self._handshake(connection)
             if hello is None:
+                return
+            if bound_device and hello.device_id != bound_device:
+                await connection.close(4004, "device does not match token")
+                logger.warning(
+                    "rejected device %s: token is bound to %s",
+                    hello.device_id,
+                    bound_device,
+                )
                 return
             await self.manager.bind(connection, hello)
             await self._receive_loop(connection)
@@ -71,21 +80,18 @@ class WebSocketGateway:
         finally:
             await self.manager.unbind(connection)
 
-    def _authorized(self, websocket: WebSocket) -> bool:
-        expected = self.settings.auth_token
-        if not expected:
-            return True
-        provided = websocket.query_params.get("token", "")
-        header = websocket.headers.get("authorization", "")
-        if header.lower().startswith("bearer "):
-            provided = header[7:].strip()
-        return bool(provided) and secrets.compare_digest(provided, expected)
+    def _authenticate(self, websocket: WebSocket) -> tuple[bool, str | None]:
+        provided = bearer_token(websocket.headers.get("authorization", ""))
+        if not auth_required(self.settings):
+            return True, None
+        device = device_for_token(self.settings, provided)
+        if device is None:
+            return False, None
+        return True, device or None
 
     async def _handshake(self, connection: Connection) -> HelloData | None:
         try:
-            raw = await asyncio.wait_for(
-                connection.websocket.receive_text(), timeout=5.0
-            )
+            raw = await asyncio.wait_for(connection.websocket.receive_text(), timeout=5.0)
         except TimeoutError:
             await connection.close(4003, "hello timeout")
             return None

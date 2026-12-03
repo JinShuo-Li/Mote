@@ -22,7 +22,14 @@ class Settings(BaseSettings):
     port: int = 8787
     ws_path: str = "/ws"
     auth_token: str = ""
+    # Optional ``{"android-abc": "<token>"}`` map. When present it takes
+    # precedence over the shared token and binds the WebSocket / HTTP identity
+    # to the token, so removing an entry revokes that device.
+    device_tokens: dict[str, str] = Field(
+        default_factory=dict, validation_alias="DOT_DEVICE_TOKENS"
+    )
     db_path: Path = Path("data/dot_agent.db")
+    history_retention_days: int = Field(default=0, ge=0, le=3650)
     log_level: str = "INFO"
 
     opencode_api_base: str = Field(
@@ -67,8 +74,9 @@ class Settings(BaseSettings):
     max_actions_per_run: int = 8
 
     # Agent engine: "python" keeps the legacy in-process loop; "pi" delegates
-    # the loop to the Node/Pi engine while Python keeps the shell.
-    agent_engine: Literal["python", "pi"] = "python"
+    # the loop to the Node/Pi engine while Python keeps the shell; "auto" uses
+    # Pi when its build output exists and falls back to the Python loop.
+    agent_engine: Literal["python", "pi", "auto"] = "auto"
     pi_engine_url: str = "http://127.0.0.1:8788"
     pi_engine_autostart: bool = True
     pi_engine_dir: Path = Path("pi_engine")

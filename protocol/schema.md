@@ -5,7 +5,9 @@
 - 传输层：WebSocket（生产环境经 Tailscale 私网访问，建议 `wss://`）
 - 编码：UTF-8 JSON 文本帧
 - 路径：`/ws`
-- 认证：`ws://<host>:8787/ws?token=<DOT_AUTH_TOKEN>`，或请求头 `Authorization: Bearer <token>`
+- 认证：请求头 `Authorization: Bearer <token>`。**不接受 URL 查询参数**（令牌会进入访问日志）。
+  - `DOT_DEVICE_TOKENS` 配置后为每设备独立令牌，令牌即设备身份，删除条目即可吊销；
+  - 未配置时使用共享 `DOT_AUTH_TOKEN`，此时 HTTP 辅助接口还需 `X-Dot-Device` 头指明设备。
 - 单设备：同一 `device_id` 同时只保留一条活跃连接，新连接会以关闭码 `4001` 替换旧连接
 
 ---
@@ -95,9 +97,10 @@
   "data": {
     "device_id": "android-pixel-8",
     "platform": "android",
-    "app_version": "0.1.0",
+    "app_version": "0.2.0",
     "last_received_seq": 41,
-    "capabilities": { "screen_context": true, "ui_actions": false }
+    "capabilities": { "screen_context": true, "ui_actions": false },
+    "conversation_id": "conv-1733a1b2"
   }
 }
 ```
@@ -110,6 +113,7 @@
 | `last_received_seq` | int | 否 | 本地已处理的最大服务端 `seq`，首次连接为 0 |
 | `capabilities.screen_context` | bool | 否 | 客户端是否已开启屏幕感知；未声明时服务端忽略 `ui_tree` |
 | `capabilities.ui_actions` | bool | 否 | 客户端是否已开启手机操作；未声明时服务端拒绝下发 `action` |
+| `conversation_id` | string | 否 | 当前打开的对话 ID（≤128）；缺省为 `default` |
 
 ### 3.2 `user_message`
 
@@ -125,7 +129,8 @@
     "text": "帮我在微信里给张三发一句：我晚点到",
     "input_mode": "text",
     "client_msg_id": "local-1001",
-    "foreground_app": { "package": "com.tencent.mm", "name": "微信" }
+    "foreground_app": { "package": "com.tencent.mm", "name": "微信" },
+    "conversation_id": "conv-1733a1b2"
   }
 }
 ```
@@ -136,6 +141,7 @@
 | `input_mode` | string | 是 | `text` 或 `voice`（语音已在客户端完成 STT） |
 | `client_msg_id` | string | 是 | 客户端本地消息 ID，用于回显与去重 |
 | `foreground_app` | object | 否 | 当前前台应用 `{package, name}` |
+| `conversation_id` | string | 否 | 本消息所属对话；缺省沿用 `hello` 中的值。服务端按对话隔离上下文与摘要 |
 
 ### 3.3 `ui_tree`
 
@@ -148,7 +154,7 @@
   "id": "c-ui-2001",
   "ts": "2026-12-03T14:01:00.100Z",
   "data": {
-    "screen_id": "scr-20261203-140100",
+    "screen_id": "scr-9f2c1a7b3d4e5f60",
     "captured_at": "2026-12-03T14:01:00.050Z",
     "app": { "package": "com.tencent.mm", "name": "微信" },
     "screen": { "width": 1080, "height": 2400, "rotation": 0 },
@@ -176,7 +182,7 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `screen_id` | string | 是 | 本次屏幕快照 ID |
+| `screen_id` | string | 是 | 屏幕快照 ID。推荐使用“包名 + 节点内容”的哈希（如 `scr-9f2c1a7b3d4e5f60`），内容不变时应保持不变；客户端据此去重，服务端据此绑定动作 |
 | `captured_at` | string | 是 | 采集时间 |
 | `app` | object | 是 | `{package, name}` |
 | `screen` | object | 是 | `{width, height, rotation}`，坐标单位为物理像素 |
@@ -337,6 +343,7 @@ Agent 的最终文本回复。
   "seq": 43,
   "data": {
     "message_id": "msg-6001",
+    "conversation_id": "conv-1733a1b2",
     "reply_to": "local-1001",
     "text": "好的，已为你打开微信并填写消息，请在发送前确认。",
     "mode": "fast",
@@ -348,6 +355,7 @@ Agent 的最终文本回复。
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `message_id` | string | 服务端消息 ID |
+| `conversation_id` | string | 所属对话；客户端必须按它归档，而不是按当前打开的对话 |
 | `reply_to` | string/null | 对应的客户端 `client_msg_id`，主动推送时为 `null` |
 | `text` | string | Markdown 可选的纯文本回复 |
 | `mode` | string | `fast` 或 `reasoning` |
@@ -476,6 +484,7 @@ Agent 的最终文本回复。
   "seq": 46,
   "data": {
     "message_id": "push-9001",
+    "conversation_id": "briefings",
     "task_id": "task-3b7c",
     "kind": "briefing",
     "title": "早间简报",
@@ -484,7 +493,7 @@ Agent 的最终文本回复。
 }
 ```
 
-`kind`：`briefing`（简报）、`reminder`（提醒）、`alert`（异常告警）。
+`kind`：`briefing`（简报）、`reminder`（提醒）、`alert`（异常告警）。主动简报统一归档到 `briefings` 对话，不与用户对话混在一起；服务端同时把它写入该对话，供历史回填。
 
 ### 4.7 `agent_status`（瞬态）
 
@@ -557,7 +566,12 @@ Agent 的最终文本回复。
 4. **隐私/授权**：读取验证码、密码、通讯录、相册、位置、录音、摄像头，授予权限。
 5. **安装/变更系统**：安装应用、修改系统设置、开启无障碍/设备管理员。
 
-服务端综合动作类型、目标控件文本、当前应用和用户指令判定风险。审批卡默认 60 秒失效（`DOT_APPROVAL_TIMEOUT_SECONDS`），超时按拒绝处理并下发 `approval_expired`。每次审批绑定当前 `turn_id`；用户发送新指令时，上一轮所有挂起审批立即作废（`reason: "superseded"`）。支付类操作的 `remember` 请求会被忽略，每次都必须确认。
+服务端综合动作类型、目标控件文本、当前应用和用户指令判定风险。除关键词外，还有两条结构化规则：
+
+- 在资金类应用（支付宝、银行、云闪付等）中点击“确定/确认/立即支付”等按钮，即使用户指令没有支付关键词，也直接判为 `high`；
+- 在资金类应用中输入纯数字金额（≥1，最多两位小数）且当前不是搜索框，判为 `high`。
+
+审批卡默认 60 秒失效（`DOT_APPROVAL_TIMEOUT_SECONDS`），超时按拒绝处理并下发 `approval_expired`。每次审批绑定当前 `turn_id`；用户发送新指令时，上一轮所有挂起审批立即作废（`reason: "superseded"`）。支付类操作的 `remember` 请求会被忽略，每次都必须确认。
 
 第一版默认 `DOT_ENABLE_MOBILE_UI_CONTROL=false`，因此以上审批流程仅在显式开启移动端 UI 控制后才会实际发生。
 
@@ -566,8 +580,8 @@ Agent 的最终文本回复。
 ## 6. 完整交互示例
 
 ```text
-客户端 → 连接 /ws?token=***
-客户端 → hello {last_received_seq: 41}
+客户端 → 连接 /ws（Authorization: Bearer ***）
+客户端 → hello {last_received_seq: 41, conversation_id: "conv-1733a1b2"}
 服务端 → server_hello {last_seq, resume_required}
 服务端 → (补发 seq 42..N 的未 ACK 消息)
 客户端 → ui_tree
@@ -589,7 +603,24 @@ Agent 的最终文本回复。
 
 ---
 
-## 7. 约束与安全
+## 7. HTTP 辅助接口
+
+除 WebSocket 外，后端在同一端口提供历史与状态接口。全部要求 `Authorization: Bearer <token>`；使用设备令牌时身份由令牌决定，使用共享令牌时必须附加 `X-Dot-Device: <device_id>`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/health` | 仅存活探测：`{status, version}`，不返回配置或设备信息 |
+| GET | `/status` | 鉴权诊断：引擎、模型、安全开关、连接设备、近 7 天指标（turns、成功率、平均/P95 延迟、token 用量） |
+| GET | `/history/conversations?limit=50` | 对话列表（id、条数、最后时间、最后一条预览） |
+| GET | `/history?conversation_id=<id>&limit=200&before_id=<id>` | 单个对话历史，按时间升序；`before_id` 用于向前翻页 |
+| GET | `/history/export` | 导出该设备全部消息（JSON） |
+| DELETE | `/history?conversation_id=<id>` | 删除一个对话；省略参数则清空该设备全部历史 |
+
+历史严格按 `conversation_id` 隔离，`briefings` 是主动简报的固定对话。客户端冷启动或换机后可用这些接口回填，不需要伪造 WebSocket 消息。`DOT_HISTORY_RETENTION_DAYS>0` 时服务端每 6 小时清理一次过期对话和指标。
+
+---
+
+## 8. 约束与安全
 
 - 单条消息建议 < 256 KB；`ui_tree.nodes` 建议 ≤ 120 个；超限服务端会拒绝并回 `BAD_MESSAGE`。
 - 客户端不得在 `user_message` 中发送密码、验证码等敏感明文；服务端不会在日志中记录 `input_text` 的完整内容。
@@ -599,5 +630,7 @@ Agent 的最终文本回复。
 - 手机操作默认关闭；客户端必须在 `hello.capabilities.ui_actions=true` 且本地开关开启时才执行动作，服务端也需开启 `DOT_ENABLE_MOBILE_UI_CONTROL`。
 - 密码框的 `text`/`desc` 必须清空并标记 `password:true`；敏感窗口上报 `secure_window:true` 且 `nodes:[]`，不得上报旧屏幕内容。
 - 服务端动作坐标应优先来自节点 `center`；推荐使用节点 ID 绑定目标，客户端必须校验 `screen_id` 与当前屏幕一致。
+- 客户端应在 UI 内容未变化时跳过上报；`screen_id` 使用内容哈希，避免“每次采集都是新屏幕”造成的重复流量和动作误拒。
+- 服务端将执行后等待无障碍事件（带超时兜底）而不是固定 sleep，并在 `action_result.ui_tree` 中返回稳定后的树。
 - 所有持久消息都有 `seq`；客户端必须幂等处理重复补发（按 `seq`/`message_id` 去重）。
 - 新字段只做向后兼容的增量添加；删除或重命名字段必须提升 `v`。

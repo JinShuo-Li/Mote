@@ -16,6 +16,7 @@ from fastapi import WebSocket
 from dot_agent import __version__
 from dot_agent.config import Settings
 from dot_agent.protocol import (
+    BRIEFING_CONVERSATION_ID,
     ActionResultData,
     ActionSpec,
     ApprovalExpiryReason,
@@ -24,6 +25,7 @@ from dot_agent.protocol import (
     build_persistent,
     build_transient,
     new_message_id,
+    normalize_conversation_id,
     normalize_screen_context,
     utc_now,
 )
@@ -72,6 +74,8 @@ class DeviceState:
     last_action_signature: str | None = None
     input_text_signatures: set[str] = field(default_factory=set)
     current_turn_id: str | None = None
+    conversation_id: str = "default"
+    recent_action_types: deque[str] = field(default_factory=lambda: deque(maxlen=6))
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     agent_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     session_id: str = field(default_factory=lambda: new_message_id("sess"))
@@ -283,9 +287,7 @@ class Connection:
             expired.append(pending)
 
         for pending in expired:
-            await self._notify_approval_expired(
-                pending.request_id, pending.turn_id, reason
-            )
+            await self._notify_approval_expired(pending.request_id, pending.turn_id, reason)
             if not pending.future.done():
                 pending.future.set_exception(ApprovalExpired(reason))
         return len(expired)
@@ -299,9 +301,7 @@ class Connection:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-        await self.send_transient(
-            "agent_status", {"state": "idle", "detail": "已停止当前任务"}
-        )
+        await self.send_transient("agent_status", {"state": "idle", "detail": "已停止当前任务"})
         return len(tasks)
 
     def resolve_action(self, result: ActionResultData) -> bool:
@@ -371,14 +371,14 @@ class ConnectionManager:
             state.connection = connection
             state.capabilities = dict(hello.capabilities)
             state.last_ack_seq = max(state.last_ack_seq, hello.last_received_seq)
+            state.conversation_id = normalize_conversation_id(hello.conversation_id)
             connection.attach(state)
 
         if old is not None and old is not connection and not old.closed:
             asyncio.create_task(old.close(4001, "replaced by a new connection"))
 
         resume_required = (
-            hello.last_received_seq > state.seq
-            or hello.last_received_seq < state.oldest_seq - 1
+            hello.last_received_seq > state.seq or hello.last_received_seq < state.oldest_seq - 1
         )
         hello_data = {
             "session_id": state.session_id,
@@ -435,6 +435,7 @@ class ConnectionManager:
     ) -> int:
         data = {
             "message_id": new_message_id("push"),
+            "conversation_id": BRIEFING_CONVERSATION_ID,
             "task_id": task_id,
             "kind": kind,
             "title": title,
@@ -489,9 +490,7 @@ class ConnectionManager:
                             state.connection = None
                         await connection.close(4002, "heartbeat timeout")
                     else:
-                        await connection.send_transient(
-                            "ping", {"ts": int(time.time() * 1000)}
-                        )
+                        await connection.send_transient("ping", {"ts": int(time.time() * 1000)})
                 except ConnectionClosed:
                     pass
                 except Exception:

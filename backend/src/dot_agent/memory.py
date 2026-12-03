@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,7 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL DEFAULT 'default',
     role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
     content TEXT NOT NULL,
     mode TEXT,
@@ -29,9 +30,20 @@ CREATE TABLE IF NOT EXISTS conversations (
 );
 CREATE INDEX IF NOT EXISTS idx_conversations_device
     ON conversations (device_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_conversations_conversation
+    ON conversations (device_id, conversation_id, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_client_msg
     ON conversations (device_id, client_msg_id)
     WHERE client_msg_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS conversation_summaries (
+    device_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    covered_until_id INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (device_id, conversation_id)
+);
 
 CREATE TABLE IF NOT EXISTS preferences (
     device_id TEXT NOT NULL,
@@ -63,6 +75,24 @@ CREATE TABLE IF NOT EXISTS scheduled_tasks (
     last_run_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_device ON scheduled_tasks (device_id, enabled);
+
+CREATE TABLE IF NOT EXISTS turn_metrics (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL DEFAULT 'default',
+    turn_id TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    model TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    steps INTEGER NOT NULL DEFAULT 0,
+    tool_calls INTEGER NOT NULL DEFAULT 0,
+    action_calls INTEGER NOT NULL DEFAULT 0,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_metrics_device ON turn_metrics (device_id, id DESC);
 """
 
 _FTS_SCHEMA = """
@@ -136,6 +166,7 @@ class MemoryStore:
         await self._db.execute("PRAGMA busy_timeout=5000")
         await self._db.execute("PRAGMA temp_store=MEMORY")
         await self._db.executescript(_SCHEMA)
+        await self._migrate()
         try:
             await self._db.executescript(_FTS_SCHEMA)
             self._fts_enabled = True
@@ -144,6 +175,22 @@ class MemoryStore:
             self._fts_enabled = False
         await self._db.commit()
         logger.info("memory store ready at %s (fts=%s)", self._path, self._fts_enabled)
+
+    async def _migrate(self) -> None:
+        """Add columns introduced after the first schema version."""
+        db = self._require_db()
+        cursor = await db.execute("PRAGMA table_info(conversations)")
+        columns = {row["name"] for row in await cursor.fetchall()}
+        await cursor.close()
+        if "conversation_id" not in columns:
+            await db.execute(
+                "ALTER TABLE conversations "
+                "ADD COLUMN conversation_id TEXT NOT NULL DEFAULT 'default'"
+            )
+        await db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_conversations_conversation "
+            "ON conversations (device_id, conversation_id, id DESC)"
+        )
 
     async def close(self) -> None:
         if self._db is not None:
@@ -170,6 +217,7 @@ class MemoryStore:
         *,
         mode: str | None = None,
         client_msg_id: str | None = None,
+        conversation_id: str = "default",
     ) -> int:
         db = self._require_db()
         content = content.strip()
@@ -179,10 +227,19 @@ class MemoryStore:
             cursor = await db.execute(
                 """
                 INSERT OR IGNORE INTO conversations
-                    (device_id, role, content, mode, client_msg_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                    (device_id, conversation_id, role, content, mode,
+                     client_msg_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (device_id, role, content[:20_000], mode, client_msg_id, _now()),
+                (
+                    device_id,
+                    conversation_id or "default",
+                    role,
+                    content[:20_000],
+                    mode,
+                    client_msg_id,
+                    _now(),
+                ),
             )
             await db.commit()
             if cursor.lastrowid and cursor.rowcount:
@@ -204,15 +261,188 @@ class MemoryStore:
         return row is not None
 
     async def recent_messages(
-        self, device_id: str, limit: int = 12
+        self,
+        device_id: str,
+        limit: int = 12,
+        conversation_id: str | None = None,
+    ) -> list[StoredMessage]:
+        db = self._require_db()
+        params: list[Any] = [device_id]
+        sql = """
+            SELECT id, role, content, mode, created_at
+            FROM conversations
+            WHERE device_id = ?
+            """
+        if conversation_id is not None:
+            sql += " AND conversation_id = ?"
+            params.append(conversation_id or "default")
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, limit))
+        cursor = await db.execute(sql, tuple(params))
+        rows = await cursor.fetchall()
+        await cursor.close()
+        return [self._message_from_row(row) for row in reversed(rows)]
+
+    async def conversation_messages(
+        self,
+        device_id: str,
+        conversation_id: str,
+        *,
+        limit: int = 200,
+        before_id: int | None = None,
+    ) -> list[StoredMessage]:
+        """Return one conversation in ascending order for client backfill."""
+        db = self._require_db()
+        params: list[Any] = [device_id, conversation_id or "default"]
+        sql = """
+            SELECT id, role, content, mode, created_at
+            FROM conversations
+            WHERE device_id = ? AND conversation_id = ?
+            """
+        if before_id is not None:
+            sql += " AND id < ?"
+            params.append(before_id)
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, min(limit, 500)))
+        cursor = await db.execute(sql, tuple(params))
+        rows = await cursor.fetchall()
+        await cursor.close()
+        return [self._message_from_row(row) for row in reversed(rows)]
+
+    async def list_conversations(self, device_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        db = self._require_db()
+        cursor = await db.execute(
+            """
+            SELECT conversation_id,
+                   COUNT(*) AS message_count,
+                   MAX(created_at) AS last_at,
+                   MIN(id) AS first_id,
+                   MAX(id) AS last_id
+            FROM conversations
+            WHERE device_id = ?
+            GROUP BY conversation_id
+            ORDER BY last_id DESC
+            LIMIT ?
+            """,
+            (device_id, max(1, min(limit, 200))),
+        )
+        rows = await cursor.fetchall()
+        await cursor.close()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            preview_row = await self._fetchone(
+                "SELECT content FROM conversations WHERE id = ?", (row["last_id"],)
+            )
+            preview = (preview_row["content"] if preview_row else "")[:120]
+            result.append(
+                {
+                    "conversation_id": row["conversation_id"],
+                    "message_count": row["message_count"],
+                    "last_at": row["last_at"],
+                    "preview": preview,
+                }
+            )
+        return result
+
+    async def conversation_message_count(self, device_id: str, conversation_id: str) -> int:
+        row = await self._fetchone(
+            """
+            SELECT COUNT(*) AS total FROM conversations
+            WHERE device_id = ? AND conversation_id = ?
+            """,
+            (device_id, conversation_id or "default"),
+        )
+        return int(row["total"]) if row else 0
+
+    async def messages_before(
+        self,
+        device_id: str,
+        conversation_id: str,
+        before_id: int,
+        limit: int = 40,
     ) -> list[StoredMessage]:
         db = self._require_db()
         cursor = await db.execute(
             """
             SELECT id, role, content, mode, created_at
             FROM conversations
+            WHERE device_id = ? AND conversation_id = ? AND id < ?
+            ORDER BY id DESC LIMIT ?
+            """,
+            (device_id, conversation_id or "default", before_id, max(1, limit)),
+        )
+        rows = await cursor.fetchall()
+        await cursor.close()
+        return [self._message_from_row(row) for row in reversed(rows)]
+
+    async def get_summary(self, device_id: str, conversation_id: str) -> tuple[str, int]:
+        row = await self._fetchone(
+            """
+            SELECT summary, covered_until_id FROM conversation_summaries
+            WHERE device_id = ? AND conversation_id = ?
+            """,
+            (device_id, conversation_id or "default"),
+        )
+        if row is None:
+            return "", 0
+        return str(row["summary"]), int(row["covered_until_id"])
+
+    async def set_summary(
+        self,
+        device_id: str,
+        conversation_id: str,
+        summary: str,
+        covered_until_id: int,
+    ) -> None:
+        await self._write(
+            """
+            INSERT INTO conversation_summaries
+                (device_id, conversation_id, summary, covered_until_id, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (device_id, conversation_id)
+            DO UPDATE SET summary = excluded.summary,
+                          covered_until_id = excluded.covered_until_id,
+                          updated_at = excluded.updated_at
+            """,
+            (
+                device_id,
+                conversation_id or "default",
+                summary[:4000],
+                covered_until_id,
+                _now(),
+            ),
+        )
+
+    async def delete_conversation(self, device_id: str, conversation_id: str) -> int:
+        db = self._require_db()
+        async with self._write_lock:
+            cursor = await db.execute(
+                "DELETE FROM conversations WHERE device_id = ? AND conversation_id = ?",
+                (device_id, conversation_id or "default"),
+            )
+            await db.execute(
+                "DELETE FROM conversation_summaries WHERE device_id = ? AND conversation_id = ?",
+                (device_id, conversation_id or "default"),
+            )
+            await db.commit()
+            return int(cursor.rowcount or 0)
+
+    async def delete_all_messages(self, device_id: str) -> int:
+        db = self._require_db()
+        async with self._write_lock:
+            cursor = await db.execute("DELETE FROM conversations WHERE device_id = ?", (device_id,))
+            await db.execute("DELETE FROM conversation_summaries WHERE device_id = ?", (device_id,))
+            await db.commit()
+            return int(cursor.rowcount or 0)
+
+    async def export_messages(self, device_id: str, limit: int = 5000) -> list[dict[str, Any]]:
+        db = self._require_db()
+        cursor = await db.execute(
+            """
+            SELECT id, conversation_id, role, content, mode, created_at
+            FROM conversations
             WHERE device_id = ?
-            ORDER BY id DESC
+            ORDER BY id ASC
             LIMIT ?
             """,
             (device_id, max(1, limit)),
@@ -220,15 +450,28 @@ class MemoryStore:
         rows = await cursor.fetchall()
         await cursor.close()
         return [
-            StoredMessage(
-                id=row["id"],
-                role=row["role"],
-                content=row["content"],
-                mode=row["mode"],
-                created_at=row["created_at"],
-            )
-            for row in reversed(rows)
+            {
+                "id": row["id"],
+                "conversation_id": row["conversation_id"],
+                "role": row["role"],
+                "text": row["content"],
+                "mode": row["mode"],
+                "at": row["created_at"],
+            }
+            for row in rows
         ]
+
+    async def prune_history(self, retention_days: int) -> int:
+        if retention_days <= 0:
+            return 0
+        db = self._require_db()
+        cutoff = datetime.now(UTC) - timedelta(days=retention_days)
+        stamp = cutoff.isoformat(timespec="seconds").replace("+00:00", "Z")
+        async with self._write_lock:
+            cursor = await db.execute("DELETE FROM conversations WHERE created_at < ?", (stamp,))
+            await db.execute("DELETE FROM turn_metrics WHERE created_at < ?", (stamp,))
+            await db.commit()
+            return int(cursor.rowcount or 0)
 
     async def search_messages(
         self, device_id: str, query: str, limit: int = 8
@@ -423,6 +666,108 @@ class MemoryStore:
             await db.commit()
             return bool(cursor.rowcount)
 
+    # ------------------------------------------------------------------ metrics
+    async def record_turn_metric(
+        self,
+        device_id: str,
+        *,
+        conversation_id: str,
+        turn_id: str,
+        mode: str,
+        model: str,
+        outcome: str,
+        steps: int,
+        tool_calls: int,
+        action_calls: int,
+        latency_ms: int,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
+    ) -> None:
+        await self._write(
+            """
+            INSERT INTO turn_metrics
+                (device_id, conversation_id, turn_id, mode, model, outcome, steps,
+                 tool_calls, action_calls, latency_ms, prompt_tokens,
+                 completion_tokens, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                device_id,
+                conversation_id or "default",
+                turn_id,
+                mode,
+                model,
+                outcome,
+                int(steps),
+                int(tool_calls),
+                int(action_calls),
+                int(latency_ms),
+                int(prompt_tokens),
+                int(completion_tokens),
+                _now(),
+            ),
+        )
+
+    async def metrics_summary(self, device_id: str, since_hours: int = 168) -> dict[str, Any]:
+        db = self._require_db()
+        cutoff = datetime.now(UTC) - timedelta(hours=max(1, since_hours))
+        since = cutoff.isoformat(timespec="seconds").replace("+00:00", "Z")
+        cursor = await db.execute(
+            """
+            SELECT outcome, latency_ms, prompt_tokens, completion_tokens, model,
+                   steps, tool_calls, action_calls
+            FROM turn_metrics
+            WHERE device_id = ? AND created_at >= ?
+            ORDER BY id DESC
+            LIMIT 500
+            """,
+            (device_id, since),
+        )
+        rows = await cursor.fetchall()
+        await cursor.close()
+        if not rows:
+            return {
+                "window_hours": since_hours,
+                "turns": 0,
+                "success_rate": None,
+                "latency_ms_avg": None,
+                "latency_ms_p95": None,
+                "tokens": {"prompt": 0, "completion": 0},
+                "models": {},
+                "steps_avg": None,
+            }
+        latencies = sorted(int(row["latency_ms"]) for row in rows)
+        successes = sum(1 for row in rows if row["outcome"] == "stop")
+        models: dict[str, int] = {}
+        for row in rows:
+            models[row["model"]] = models.get(row["model"], 0) + 1
+        p95 = latencies[min(len(latencies) - 1, int(len(latencies) * 0.95))]
+        return {
+            "window_hours": since_hours,
+            "turns": len(rows),
+            "success_rate": round(successes / len(rows), 3),
+            "latency_ms_avg": round(sum(latencies) / len(latencies)),
+            "latency_ms_p95": p95,
+            "tokens": {
+                "prompt": sum(int(row["prompt_tokens"]) for row in rows),
+                "completion": sum(int(row["completion_tokens"]) for row in rows),
+            },
+            "models": models,
+            "steps_avg": round(sum(int(row["steps"]) for row in rows) / len(rows), 2),
+            "tool_calls_avg": round(sum(int(row["tool_calls"]) for row in rows) / len(rows), 2),
+            "action_calls_avg": round(sum(int(row["action_calls"]) for row in rows) / len(rows), 2),
+        }
+
+    @staticmethod
+    def _message_from_row(row: aiosqlite.Row) -> StoredMessage:
+        return StoredMessage(
+            id=row["id"],
+            role=row["role"],
+            content=row["content"],
+            mode=row["mode"],
+            created_at=row["created_at"],
+        )
+
     @staticmethod
     def _task_from_row(row: aiosqlite.Row) -> TaskRecord:
         return TaskRecord(
@@ -437,9 +782,7 @@ class MemoryStore:
             last_run_at=row["last_run_at"],
         )
 
-    async def _fetchone(
-        self, sql: str, params: tuple[Any, ...]
-    ) -> aiosqlite.Row | None:
+    async def _fetchone(self, sql: str, params: tuple[Any, ...]) -> aiosqlite.Row | None:
         db = self._require_db()
         cursor = await db.execute(sql, params)
         row = await cursor.fetchone()

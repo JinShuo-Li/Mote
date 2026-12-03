@@ -210,6 +210,21 @@ def normalize_screen_context(data: dict[str, Any], max_nodes: int = 160) -> Scre
         raise ProtocolError(f"ui_tree 非法：{exc}") from exc
 
 
+DEFAULT_CONVERSATION_ID = "default"
+BRIEFING_CONVERSATION_ID = "briefings"
+
+
+def normalize_conversation_id(value: str | None) -> str:
+    """Return a safe conversation key shared by every store.
+
+    An empty value means "the device's default conversation", which keeps
+    older clients working after the protocol gained ``conversation_id``.
+    """
+
+    cleaned = (value or "").strip()[:128]
+    return cleaned or DEFAULT_CONVERSATION_ID
+
+
 class HelloData(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -218,6 +233,7 @@ class HelloData(BaseModel):
     app_version: str = ""
     last_received_seq: int = Field(default=0, ge=0)
     capabilities: dict[str, bool] = Field(default_factory=dict)
+    conversation_id: str = ""
 
 
 class UserMessageData(BaseModel):
@@ -227,6 +243,7 @@ class UserMessageData(BaseModel):
     input_mode: Literal["text", "voice"] = "text"
     client_msg_id: str = Field(min_length=1, max_length=128)
     foreground_app: ForegroundApp | None = None
+    conversation_id: str = ""
 
 
 class CancelData(BaseModel):

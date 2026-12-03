@@ -8,6 +8,8 @@ the corresponding action is sent to the device. Payment / messaging / deletion
 from __future__ import annotations
 
 import math
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -198,12 +200,29 @@ def _node_for_action(action: ActionSpec, screen: ScreenContext | None) -> UINode
                 return node
     if action.x is None or action.y is None:
         return None
+    # Prefer the smallest node whose bounds actually contain the tap. A plain
+    # nearest-centre lookup can pick a neighbouring button in dense toolbars.
+    containing = [
+        node
+        for node in screen.nodes
+        if node.bounds is not None
+        and node.bounds.left <= action.x <= node.bounds.right
+        and node.bounds.top <= action.y <= node.bounds.bottom
+    ]
+    if containing:
+        return min(containing, key=_node_area)
     best: tuple[float, UINode] | None = None
     for node in screen.nodes:
         distance = math.hypot(node.center.x - action.x, node.center.y - action.y)
         if distance <= 80 and (best is None or distance < best[0]):
             best = (distance, node)
     return best[1] if best else None
+
+
+def _node_area(node: UINode) -> int:
+    if node.bounds is None:
+        return 1 << 30
+    return max(1, (node.bounds.right - node.bounds.left) * (node.bounds.bottom - node.bounds.top))
 
 
 def _target_text(action: ActionSpec, screen: ScreenContext | None) -> str:
@@ -251,10 +270,15 @@ def is_secret_input(action: ActionSpec, screen: ScreenContext | None) -> bool:
     return any(word.lower() in hint for word in SECRET_FIELD_HINTS)
 
 
+_MONEY_RE = re.compile(r"^\d{1,9}(?:\.\d{1,2})?$")
+
+
 def assess_action(
     action: ActionSpec,
     screen: ScreenContext | None = None,
     user_text: str = "",
+    *,
+    recent: Sequence[str] | None = None,
 ) -> RiskAssessment:
     if action.type in ("back", "home", "open_app"):
         return RiskAssessment(RiskLevel.LOW, "常规操作", "系统导航/打开应用")
@@ -277,8 +301,10 @@ def assess_action(
         # Typing an OTP-looking code (4-8 digits) into an unlabeled field is
         # still worth flagging when the screen is a payment/login flow.
         value = (action.text or "").strip()
-        if value.isdigit() and 4 <= len(value) <= 8 and (
-            _is_payment_app(screen) or any(w in hint for w in ("登录", "验证", "绑定"))
+        if (
+            value.isdigit()
+            and 4 <= len(value) <= 8
+            and (_is_payment_app(screen) or any(w in hint for w in ("登录", "验证", "绑定")))
         ):
             return RiskAssessment(
                 RiskLevel.HIGH,
@@ -287,6 +313,20 @@ def assess_action(
                 ("privacy",),
             )
         search_hint = any(word in hint.lower() for word in ("搜索", "search", "查找"))
+        # Typing a plain amount inside a payment app is the first half of a
+        # transfer; treat it as high risk even when the field label is generic.
+        if (
+            _is_payment_app(screen)
+            and _MONEY_RE.match(value)
+            and not search_hint
+            and float(value) >= 1
+        ):
+            return RiskAssessment(
+                RiskLevel.HIGH,
+                "确认输入金额",
+                "当前处于资金类应用，输入内容可能是金额或账号",
+                ("payment",),
+            )
         if action.submit and not search_hint:
             return RiskAssessment(
                 RiskLevel.HIGH,
@@ -305,6 +345,18 @@ def assess_action(
             names,
         )
 
+    # In a payment app, a confirmation tap is high risk on its own: the user
+    # instruction ("check my balance") rarely contains payment keywords, so the
+    # old text-only rule let a "确认支付" button through.
+    if action.type == "tap" and _is_payment_app(screen) and _contains_confirm_word(target):
+        typed = bool(recent) and "input_text" in (recent or ())
+        return RiskAssessment(
+            RiskLevel.HIGH,
+            "确认资金操作",
+            "当前处于资金类应用，且即将点击确认按钮" + ("（本轮已输入内容）" if typed else ""),
+            ("payment",),
+        )
+
     # Generic confirmation buttons ("确定"/"下一步") become risky when the user's
     # instruction itself is about payment / sending / deleting.
     lowered_target = target.lower()
@@ -321,11 +373,7 @@ def assess_action(
 
     # Unknown coordinates in a payment app during a sensitive instruction get a
     # medium warning but do not block navigation.
-    if (
-        action.type in ("tap", "swipe")
-        and _is_payment_app(screen)
-        and _match_categories(user_text)
-    ):
+    if action.type in ("tap", "swipe") and _is_payment_app(screen) and _match_categories(user_text):
         return RiskAssessment(
             RiskLevel.MEDIUM,
             "资金类应用操作",

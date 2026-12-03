@@ -111,7 +111,6 @@ def test_action_spec_validation():
         ActionSpec(type="input_text")
 
 
-
 def test_action_result_accepts_unsupported():
     result = ActionResultData(action_id="act-1", status="unsupported")
     assert result.status == "unsupported"

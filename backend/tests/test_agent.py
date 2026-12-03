@@ -165,9 +165,7 @@ async def test_simple_reply(env):
     state = DeviceState(device_id="dev")
     connection = FakeConnection(state)
 
-    await runtime.handle_user_message(
-        connection, UserMessageData(text="你好", client_msg_id="c-1")
-    )
+    await runtime.handle_user_message(connection, UserMessageData(text="你好", client_msg_id="c-1"))
 
     replies = [data for kind, data in connection.events if kind == "agent_reply"]
     assert replies[0]["text"] == "你好，我是 Dot。"
@@ -200,8 +198,10 @@ async def test_high_risk_action_requires_and_passes_approval(env):
     assert len(connection.actions) == 1
     replies = [data for kind, data in connection.events if kind == "agent_reply"]
     assert replies[0]["text"] == "已发送。"
-    assert any(kind == "agent_status" and data["state"] == "waiting_approval"
-               for kind, data in connection.transients)
+    assert any(
+        kind == "agent_status" and data["state"] == "waiting_approval"
+        for kind, data in connection.transients
+    )
 
 
 async def test_denied_action_is_not_executed(env):
@@ -257,9 +257,7 @@ async def test_duplicate_sensitive_action_is_skipped(env):
 
 async def test_remember_tool(env):
     runtime, llm, memory, _ = env
-    llm.responses.extend(
-        [_tool("remember", {"key": "city", "value": "杭州"}), _reply("记住了。")]
-    )
+    llm.responses.extend([_tool("remember", {"key": "city", "value": "杭州"}), _reply("记住了。")])
     state = DeviceState(device_id="dev")
     connection = FakeConnection(state)
 
