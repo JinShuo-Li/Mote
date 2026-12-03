@@ -133,6 +133,8 @@ class WebSocketGateway:
                 self._update_screen(connection, data)
             elif msg_type == "action_result":
                 result = ActionResultData.model_validate(data)
+                if result.status == "unsupported":
+                    logger.info("client ignored unsupported action %s", result.action_id)
                 connection.resolve_action(result)
             elif msg_type == "approval_response":
                 response = ApprovalResponseData.model_validate(data)
@@ -156,6 +158,9 @@ class WebSocketGateway:
 
     async def _dispatch_user_message(self, connection: Connection, data: dict) -> None:
         message = UserMessageData.model_validate(data)
+        # A new user instruction supersedes any approval card from the previous
+        # turn, even if the previous agent run is still finishing.
+        await connection.expire_approvals(reason="superseded")
         if self.on_user_message is None:
             await self._send_error(connection, "INTERNAL", "Agent 尚未就绪", retryable=True)
             return

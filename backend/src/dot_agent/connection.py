@@ -8,7 +8,7 @@ import logging
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from fastapi import WebSocket
@@ -26,7 +26,7 @@ from dot_agent.protocol import (
     normalize_screen_context,
     utc_now,
 )
-from dot_agent.risk import RiskAssessment, display_action
+from dot_agent.risk import RiskAssessment, approval_expires_at, display_action
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,22 @@ class ApprovalTimeout(RuntimeError):
     pass
 
 
+class ApprovalExpired(RuntimeError):
+    """Pending approval was invalidated (timeout or a newer user turn)."""
+
+    def __init__(self, reason: str = "superseded") -> None:
+        super().__init__(f"approval expired: {reason}")
+        self.reason = reason
+
+
+@dataclass
+class PendingApproval:
+    request_id: str
+    turn_id: str
+    future: asyncio.Future[bool]
+    expires_at: datetime
+
+
 @dataclass
 class DeviceState:
     device_id: str
@@ -53,6 +69,7 @@ class DeviceState:
     connection: Connection | None = None
     last_action_signature: str | None = None
     input_text_signatures: set[str] = field(default_factory=set)
+    current_turn_id: str | None = None
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     agent_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     session_id: str = field(default_factory=lambda: new_message_id("sess"))
@@ -76,7 +93,7 @@ class Connection:
         self.closed = False
         self.tasks: set[asyncio.Task[Any]] = set()
         self._pending_actions: dict[str, asyncio.Future[ActionResultData]] = {}
-        self._pending_approvals: dict[str, asyncio.Future[bool]] = {}
+        self._pending_approvals: dict[str, PendingApproval] = {}
         self._message_times: deque[float] = deque()
 
     # ------------------------------------------------------------------ lifecycle
@@ -114,7 +131,9 @@ class Connection:
             logger.debug("websocket close failed", exc_info=True)
 
     def _fail_pending(self, exc: Exception) -> None:
-        for future in [*self._pending_actions.values(), *self._pending_approvals.values()]:
+        futures = [*self._pending_actions.values()]
+        futures.extend(pending.future for pending in self._pending_approvals.values())
+        for future in futures:
             if not future.done():
                 future.set_exception(exc)
         self._pending_actions.clear()
@@ -188,32 +207,83 @@ class Connection:
         risk: RiskAssessment,
         screen: ScreenContext | None,
         summary: str = "",
+        *,
+        turn_id: str,
     ) -> bool:
         timeout = self.settings.approval_timeout_seconds
         request_id = new_message_id("apr")
         future: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
-        self._pending_approvals[request_id] = future
-        expires_at = (datetime.now(UTC) + timedelta(seconds=timeout)).isoformat(timespec="seconds")
+        expires_at = approval_expires_at(timeout)
+        self._pending_approvals[request_id] = PendingApproval(
+            request_id=request_id,
+            turn_id=turn_id,
+            future=future,
+            expires_at=expires_at,
+        )
         try:
             await self.send_event(
                 "approval_request",
                 {
                     "request_id": request_id,
+                    "turn_id": turn_id,
                     "risk_level": risk.level.value,
                     "title": risk.title,
                     "reason": risk.reason,
                     "action": display_action(action, screen),
                     "summary": summary,
-                    "expires_at": expires_at.replace("+00:00", "Z"),
-                    "timeout_s": int(timeout),
+                    "expires_at": expires_at.isoformat(timespec="seconds").replace("+00:00", "Z"),
+                    "timeout_s": timeout,
                 },
             )
             try:
                 return await asyncio.wait_for(future, timeout)
             except TimeoutError as exc:
+                await self._notify_approval_expired(request_id, turn_id, "timeout")
                 raise ApprovalTimeout("审批超时，已按拒绝处理") from exc
         finally:
             self._pending_approvals.pop(request_id, None)
+
+    async def _notify_approval_expired(
+        self, request_id: str, turn_id: str, reason: str
+    ) -> None:
+        messages = {
+            "timeout": "审批已过期，操作已取消",
+            "superseded": "新指令已覆盖该审批，操作已取消",
+            "disconnected": "连接已断开，审批已作废",
+        }
+        with contextlib.suppress(ConnectionClosed):
+            await self.send_event(
+                "approval_expired",
+                {
+                    "request_id": request_id,
+                    "turn_id": turn_id,
+                    "reason": reason,
+                    "message": messages.get(reason, "审批已失效，操作已取消"),
+                },
+            )
+
+    async def expire_approvals(
+        self, reason: str = "superseded", *, except_turn_id: str | None = None
+    ) -> int:
+        """Invalidate pending approvals and notify the client.
+
+        A new user turn calls this with ``reason="superseded"`` so an old
+        approval card can never be applied to a later instruction.
+        """
+        expired: list[PendingApproval] = []
+        for request_id, pending in list(self._pending_approvals.items()):
+            if except_turn_id is not None and pending.turn_id == except_turn_id:
+                continue
+            self._pending_approvals.pop(request_id, None)
+            expired.append(pending)
+
+        for pending in expired:
+            await self._notify_approval_expired(
+                pending.request_id, pending.turn_id, reason
+            )
+            if not pending.future.done():
+                pending.future.set_exception(ApprovalExpired(reason))
+        return len(expired)
 
     def resolve_action(self, result: ActionResultData) -> bool:
         if result.ui_tree:
@@ -231,11 +301,11 @@ class Connection:
         return True
 
     def resolve_approval(self, request_id: str, approved: bool) -> bool:
-        future = self._pending_approvals.pop(request_id, None)
-        if future is None or future.done():
+        pending = self._pending_approvals.pop(request_id, None)
+        if pending is None or pending.future.done():
             logger.info("ignoring approval_response for unknown/expired request %s", request_id)
             return False
-        future.set_result(approved)
+        pending.future.set_result(approved)
         return True
 
     def ack(self, seq: int) -> None:

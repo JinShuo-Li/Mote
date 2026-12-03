@@ -93,7 +93,12 @@ async def test_approval_roundtrip(settings):
 
     risk = RiskAssessment(RiskLevel.HIGH, "确认发送", "敏感操作")
     task = asyncio.create_task(
-        conn.request_approval(ActionSpec(type="tap", x=1, y=2, target_text="发送"), risk, None)
+        conn.request_approval(
+            ActionSpec(type="tap", x=1, y=2, target_text="发送"),
+            risk,
+            None,
+            turn_id="turn-1",
+        )
     )
     frame = await _wait_for_type(ws, "approval_request")
     request_id = frame["data"]["request_id"]

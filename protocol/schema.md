@@ -214,10 +214,12 @@
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `action_id` | string | 是 | 对应服务端 `action.data.action_id` |
-| `status` | string | 是 | `ok`、`failed`、`cancelled`、`timeout` |
+| `status` | string | 是 | `ok`、`failed`、`cancelled`、`timeout`、`unsupported` |
 | `error` | string/null | 否 | 失败原因 |
 | `screen_changed` | bool | 否 | 执行后屏幕是否变化 |
 | `ui_tree` | object | 否 | 执行后附带的最新屏幕树（结构同 `ui_tree.data`） |
+
+当服务端关闭 `DOT_ENABLE_MOBILE_UI_CONTROL` 时，不应再收到新的 `action`。若客户端仍收到遗留的 `action`/ui_action，必须安全忽略，并回传 `status: "unsupported"`，不得执行。
 
 ### 3.5 `approval_response`
 
@@ -242,6 +244,8 @@
 | `request_id` | string | 是 | 对应服务端 `approval_request.data.request_id` |
 | `approved` | bool | 是 | 是否批准 |
 | `remember` | bool | 否 | 本次会话内是否记住同类操作；支付类操作服务端可忽略该字段 |
+
+审批被超时或新轮次作废后，服务端会下发 `approval_expired`；此后到达的 `approval_response` 必须被忽略。
 
 ### 3.6 `client_ack`
 
@@ -322,9 +326,9 @@ Agent 的最终文本回复。
 | `mode` | string | `fast` 或 `reasoning` |
 | `finish_reason` | string | `stop`、`max_steps`、`error`、`busy` |
 
-### 4.3 `action`（持久）
+### 4.3 `action`（持久，受安全开关控制）
 
-要求客户端执行一个 UI 自动化动作。
+要求客户端执行一个 UI 自动化动作。仅当服务端 `DOT_ENABLE_MOBILE_UI_CONTROL=true` 时才可能下发；默认关闭时服务端不会发送任何 `action` 帧。
 
 ```json
 {
@@ -359,7 +363,7 @@ Agent 的最终文本回复。
 | `home` | 无 | 回到桌面 |
 | `open_app` | `package?:string, app_name:string` | 打开应用；优先使用 `package` |
 
-客户端执行后必须回 `action_result`。服务端等待超时（`timeout_ms`）后判定失败并继续 ReAct 循环。
+客户端执行后必须回 `action_result`。服务端等待超时（`timeout_ms`）后判定失败并继续 ReAct 循环。若客户端不支持 UI 自动化或服务端已关闭 `DOT_ENABLE_MOBILE_UI_CONTROL`，收到遗留 `action` 时应忽略并回 `action_result {status:"unsupported"}`。
 
 ### 4.4 `approval_request`（持久）
 
@@ -374,6 +378,7 @@ Agent 的最终文本回复。
   "seq": 45,
   "data": {
     "request_id": "apr-9c2e",
+    "turn_id": "turn-3f2a9c1e",
     "risk_level": "high",
     "title": "确认发送消息",
     "reason": "检测到向联系人发送消息的操作",
@@ -383,8 +388,8 @@ Agent 的最终文本回复。
       "y": 2250,
       "target_text": "发送"
     },
-    "expires_at": "2026-12-03T14:03:04.000Z",
-    "timeout_s": 120
+    "expires_at": "2026-12-03T14:02:04.000Z",
+    "timeout_s": 60
   }
 }
 ```
@@ -392,14 +397,44 @@ Agent 的最终文本回复。
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `request_id` | string | 审批请求 ID |
+| `turn_id` | string | 该审批绑定的对话轮次 ID；新轮次会作废旧轮次审批 |
 | `risk_level` | string | `medium` 或 `high`；当前仅 `high` 强制审批 |
 | `title` | string | 手机端弹窗标题 |
 | `reason` | string | 触发审批的原因 |
 | `action` | object | 待执行的完整动作，结构同 `action.data.action` |
 | `expires_at` | string | 过期时间；超时按拒绝处理 |
-| `timeout_s` | int | 等待秒数 |
+| `timeout_s` | int | 等待秒数（默认 60） |
 
-### 4.5 `proactive_push`（持久）
+### 4.5 `approval_expired`（持久）
+
+服务端主动通知客户端：某张审批卡已失效，必须关闭对应弹窗，后续 `approval_response` 会被忽略。
+
+```json
+{
+  "v": 1,
+  "type": "approval_expired",
+  "id": "s-apx-8101",
+  "ts": "2026-12-03T14:02:04.000Z",
+  "seq": 46,
+  "data": {
+    "request_id": "apr-9c2e",
+    "turn_id": "turn-3f2a9c1e",
+    "reason": "timeout",
+    "message": "审批已过期，操作已取消"
+  }
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `request_id` | string | 失效的审批请求 ID |
+| `turn_id` | string | 该审批绑定的轮次 |
+| `reason` | string | `timeout`（超时）或 `superseded`（被新指令覆盖） |
+| `message` | string | 可直接展示给用户的中文提示 |
+
+客户端处理完后需 `client_ack`。
+
+### 4.6 `proactive_push`（持久）
 
 后台定时任务或主动提醒推送，不依赖用户当前提问。
 
@@ -422,7 +457,7 @@ Agent 的最终文本回复。
 
 `kind`：`briefing`（简报）、`reminder`（提醒）、`alert`（异常告警）。
 
-### 4.6 `agent_status`（瞬态）
+### 4.7 `agent_status`（瞬态）
 
 可选的思考/执行状态，用于手机端 Dot 气泡显示。
 
@@ -438,7 +473,7 @@ Agent 的最终文本回复。
 
 `state`：`thinking`、`acting`、`waiting_approval`、`idle`。
 
-### 4.7 `error`（瞬态）
+### 4.8 `error`（瞬态）
 
 ```json
 {
@@ -467,7 +502,7 @@ Agent 的最终文本回复。
 | `APPROVAL_TIMEOUT` | 审批超时 |
 | `INTERNAL` | 服务端内部错误 |
 
-### 4.8 `ping` / `pong`（瞬态）
+### 4.9 `ping` / `pong`（瞬态）
 
 服务端心跳：
 
@@ -493,7 +528,9 @@ Agent 的最终文本回复。
 4. **隐私/授权**：读取验证码、密码、通讯录、相册、位置、录音、摄像头，授予权限。
 5. **安装/变更系统**：安装应用、修改系统设置、开启无障碍/设备管理员。
 
-服务端综合动作类型、目标控件文本、当前应用和用户指令判定风险。审批超时（默认 120 秒）按拒绝处理。支付类操作的 `remember` 请求会被忽略，每次都必须确认。
+服务端综合动作类型、目标控件文本、当前应用和用户指令判定风险。审批卡默认 60 秒失效（`DOT_APPROVAL_TIMEOUT_SECONDS`），超时按拒绝处理并下发 `approval_expired`。每次审批绑定当前 `turn_id`；用户发送新指令时，上一轮所有挂起审批立即作废（`reason: "superseded"`）。支付类操作的 `remember` 请求会被忽略，每次都必须确认。
+
+第一版默认 `DOT_ENABLE_MOBILE_UI_CONTROL=false`，因此以上审批流程仅在显式开启移动端 UI 控制后才会实际发生。
 
 ---
 
@@ -528,5 +565,6 @@ Agent 的最终文本回复。
 - 单条消息建议 < 256 KB；`ui_tree.nodes` 建议 ≤ 120 个；超限服务端会拒绝并回 `BAD_MESSAGE`。
 - 客户端不得在 `user_message` 中发送密码、验证码等敏感明文；服务端不会在日志中记录 `input_text` 的完整内容。
 - 服务端不信任客户端上报的坐标，但动作坐标必须来自最近一次 `ui_tree` 的节点中心点或模型明确给出的屏幕坐标。
+- 默认配置下服务端不会下发任何移动端 UI 动作；客户端收到遗留动作应回 `unsupported` 且不执行。
 - 所有持久消息都有 `seq`；客户端必须幂等处理重复补发（按 `seq`/`message_id` 去重）。
 - 新字段只做向后兼容的增量添加；删除或重命名字段必须提升 `v`。

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from dot_agent.protocol import ActionSpec, ScreenContext, UINode
@@ -154,6 +155,17 @@ _CATEGORY_RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("privacy", PRIVACY_KEYWORDS, "确认隐私/授权操作"),
     ("system", SYSTEM_KEYWORDS, "确认系统变更操作"),
 )
+
+
+def approval_expires_at(timeout_seconds: int, *, now: datetime | None = None) -> datetime:
+    """Return the absolute expiry time for an approval card."""
+    if timeout_seconds <= 0:
+        raise ValueError("approval timeout must be positive")
+    return (now or datetime.now(UTC)) + timedelta(seconds=timeout_seconds)
+
+
+def is_approval_expired(expires_at: datetime, *, now: datetime | None = None) -> bool:
+    return (now or datetime.now(UTC)) >= expires_at
 
 
 @dataclass(frozen=True, slots=True)

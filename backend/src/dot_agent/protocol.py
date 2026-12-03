@@ -223,7 +223,7 @@ class ActionResultData(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     action_id: str = Field(min_length=1, max_length=128)
-    status: Literal["ok", "failed", "cancelled", "timeout"]
+    status: Literal["ok", "failed", "cancelled", "timeout", "unsupported"]
     error: str | None = None
     screen_changed: bool = False
     ui_tree: dict[str, Any] | None = None

@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from dot_agent.config import Settings
 from dot_agent.connection import (
     ActionTimeout,
+    ApprovalExpired,
     ApprovalTimeout,
     Connection,
     ConnectionClosed,
@@ -232,6 +233,11 @@ class AgentRuntime:
         if state is None:
             return
         device_id = state.device_id
+        turn_id = new_message_id("turn")
+        state.current_turn_id = turn_id
+        # A new instruction always wins: invalidate approval cards from the
+        # previous turn before doing anything else.
+        await connection.expire_approvals(reason="superseded")
 
         if state.agent_lock.locked():
             await self._safe_reply(
@@ -256,7 +262,7 @@ class AgentRuntime:
                     client_msg_id=message.client_msg_id,
                 )
                 await self._set_status(connection, "thinking", "正在分析指令")
-                await self._react_loop(connection, state, message)
+                await self._react_loop(connection, state, message, turn_id)
             except (ConnectionClosed, asyncio.CancelledError):
                 raise
             except LLMTimeoutError:
@@ -293,7 +299,11 @@ class AgentRuntime:
 
     # ------------------------------------------------------------------- ReAct loop
     async def _react_loop(
-        self, connection: Connection, state: DeviceState, message: UserMessageData
+        self,
+        connection: Connection,
+        state: DeviceState,
+        message: UserMessageData,
+        turn_id: str,
     ) -> None:
         choice = self.router.choose(
             message.text,
@@ -356,6 +366,7 @@ class AgentRuntime:
                         args,
                         message.text,
                         actions_used,
+                        turn_id,
                     )
                     if name in _UI_TOOLS and result.get("status") != "denied":
                         actions_used += 1
@@ -420,11 +431,17 @@ class AgentRuntime:
         args: dict[str, Any],
         user_text: str,
         actions_used: int,
+        turn_id: str,
     ) -> tuple[dict[str, Any], str | None]:
         if name in _UI_TOOLS:
             if actions_used >= self.max_actions:
                 return {"error": "本次操作次数已达上限，请先回复用户并确认下一步"}, None
-            return await self._run_ui_action(connection, state, name, args, user_text), None
+            return (
+                await self._run_ui_action(
+                    connection, state, name, args, user_text, turn_id
+                ),
+                None,
+            )
 
         if name == "reply":
             text = str(args.get("text", "")).strip()
@@ -507,6 +524,7 @@ class AgentRuntime:
         name: str,
         args: dict[str, Any],
         user_text: str,
+        turn_id: str,
     ) -> dict[str, Any]:
         try:
             action = ActionSpec(type=name, **args)  # type: ignore[arg-type]
@@ -544,9 +562,11 @@ class AgentRuntime:
                     assessment,
                     state.screen,
                     summary=f"用户指令：{user_text[:80]}",
+                    turn_id=turn_id,
                 )
-            except ApprovalTimeout:
-                return {"status": "denied", "error": "审批超时，操作已取消"}
+            except (ApprovalTimeout, ApprovalExpired) as exc:
+                reason = getattr(exc, "reason", str(exc))
+                return {"status": "denied", "error": f"审批已失效：{reason}"}
             if not approved:
                 return {"status": "denied", "error": "用户拒绝了该操作，不要重试同一动作"}
             logger.info(

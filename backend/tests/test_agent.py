@@ -70,6 +70,7 @@ class FakeConnection:
         self.transients: list[tuple[str, dict]] = []
         self.actions: list[ActionSpec] = []
         self.approvals: list[tuple[ActionSpec, str]] = []
+        self.expired: list[str] = []
 
     async def send_event(self, msg_type: str, data: dict) -> int:
         self.events.append((msg_type, data))
@@ -78,9 +79,17 @@ class FakeConnection:
     async def send_transient(self, msg_type: str, data: dict) -> None:
         self.transients.append((msg_type, data))
 
-    async def request_approval(self, action, risk, screen, summary: str = "") -> bool:
+    async def request_approval(
+        self, action, risk, screen, summary: str = "", *, turn_id: str = ""
+    ) -> bool:
         self.approvals.append((action, risk.title))
         return self.approve
+
+    async def expire_approvals(
+        self, reason: str = "superseded", *, except_turn_id: str | None = None
+    ) -> int:
+        self.expired.append(reason)
+        return 0
 
     async def execute_action(self, action, reason: str = "", timeout_ms: int = 15_000):
         self.actions.append(action)
