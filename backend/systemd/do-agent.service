@@ -11,7 +11,7 @@ Type=simple
 WorkingDirectory=%h/dot-agent/backend
 EnvironmentFile=%h/dot-agent/backend/.env
 Environment=PYTHONUNBUFFERED=1
-ExecStart=%h/dot-agent/backend/.venv/bin/uvicorn dot_agent.main:app --host 0.0.0.0 --port 8787
+ExecStart=%h/dot-agent/backend/.venv/bin/uvicorn dot_agent.main:app --host 0.0.0.0 --port 8787 --no-access-log
 Restart=always
 RestartSec=3
 KillSignal=SIGINT
