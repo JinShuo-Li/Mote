@@ -18,6 +18,7 @@ from dot_agent.config import Settings
 from dot_agent.protocol import (
     ActionResultData,
     ActionSpec,
+    ApprovalExpiryReason,
     HelloData,
     ScreenContext,
     build_persistent,
@@ -244,7 +245,7 @@ class Connection:
             self._pending_approvals.pop(request_id, None)
 
     async def _notify_approval_expired(
-        self, request_id: str, turn_id: str, reason: str
+        self, request_id: str, turn_id: str, reason: ApprovalExpiryReason
     ) -> None:
         messages = {
             "timeout": "审批已过期，操作已取消",
@@ -263,7 +264,10 @@ class Connection:
             )
 
     async def expire_approvals(
-        self, reason: str = "superseded", *, except_turn_id: str | None = None
+        self,
+        reason: ApprovalExpiryReason = "superseded",
+        *,
+        except_turn_id: str | None = None,
     ) -> int:
         """Invalidate pending approvals and notify the client.
 

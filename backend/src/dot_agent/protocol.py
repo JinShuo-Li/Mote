@@ -16,6 +16,7 @@ PROTOCOL_VERSION = 1
 MAX_NODE_TEXT = 200
 
 ActionType = Literal["tap", "swipe", "input_text", "back", "home", "open_app"]
+ApprovalExpiryReason = Literal["timeout", "superseded"]
 
 CLIENT_MESSAGE_TYPES = {
     "hello",
