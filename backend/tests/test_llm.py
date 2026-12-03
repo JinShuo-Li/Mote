@@ -15,6 +15,15 @@ def test_short_screen_instruction_uses_fast(router):
     assert choice.model == "fast-model"
 
 
+def test_longer_screen_action_still_uses_fast(router):
+    choice = router.choose(
+        "请在当前屏幕点击搜索按钮，并确认页面上的结果文字有没有变化，然后告诉我",
+        has_ui=True,
+    )
+    assert choice.mode is AgentMode.FAST
+    assert choice.model == "fast-model"
+
+
 def test_multi_step_plan_uses_reasoning(router):
     choice = router.choose(
         "帮我规划明天的行程：先查天气，然后安排上午的会议，最后提醒我带伞",

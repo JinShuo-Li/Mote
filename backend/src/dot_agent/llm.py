@@ -97,6 +97,30 @@ class ModelRouter:
         "第二步",
         "再帮我",
     )
+    UI_HINTS = (
+        "点击",
+        "点一下",
+        "点开",
+        "点按",
+        "打开",
+        "输入",
+        "滑动",
+        "滚动",
+        "返回",
+        "回桌面",
+        "搜索",
+        "发送",
+        "关闭",
+        "切到",
+        "切换到",
+        "tap",
+        "click",
+        "open",
+        "type",
+        "swipe",
+        "scroll",
+        "press",
+    )
 
     def __init__(self, fast_model: str, reasoning_model: str) -> None:
         self.fast_model = fast_model
@@ -135,6 +159,17 @@ class ModelRouter:
         if multi:
             score += 1
             hints.append("多步骤")
+
+        # Screen-local actions should use the fast model even when the
+        # request is phrased as a longer sentence; waiting for the reasoning
+        # model is the main source of "Dot is slow" feedback.
+        ui_intent = any(hint in lowered for hint in self.UI_HINTS)
+        if has_ui and ui_intent and not multi and length <= 100:
+            return ModelChoice(
+                AgentMode.FAST,
+                self.fast_model,
+                "屏幕内操作",
+            )
 
         if has_ui and length <= 60 and score == 0:
             score -= 1
