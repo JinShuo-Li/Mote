@@ -1,0 +1,129 @@
+import asyncio
+from typing import Any
+
+import pytest
+
+from dot_agent.config import Settings
+from dot_agent.connection import Connection, ConnectionClosed, ConnectionManager
+from dot_agent.protocol import ActionResultData, ActionSpec, HelloData
+from dot_agent.risk import RiskAssessment, RiskLevel
+
+
+class FakeWebSocket:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.closed = False
+        self.close_code: int | None = None
+
+    async def send_json(self, frame: dict[str, Any]) -> None:
+        if self.closed:
+            raise RuntimeError("closed")
+        self.sent.append(frame)
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        self.closed = True
+        self.close_code = code
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return Settings(_env_file=None)
+
+
+async def _wait_for_type(ws: FakeWebSocket, msg_type: str) -> dict[str, Any]:
+    for _ in range(100):
+        for frame in ws.sent:
+            if frame["type"] == msg_type:
+                return frame
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"{msg_type} not sent; got {[f['type'] for f in ws.sent]}")
+
+
+async def test_offline_proactive_push_replays_on_connect(settings):
+    manager = ConnectionManager(settings)
+    seq = await manager.push_proactive("dev", text="早间简报", task_id="t1")
+    assert seq == 1
+
+    ws = FakeWebSocket()
+    conn = Connection(ws, settings, manager)
+    state = await manager.bind(conn, HelloData(device_id="dev", last_received_seq=0))
+    assert [f["type"] for f in ws.sent] == ["server_hello", "proactive_push"]
+    assert ws.sent[0]["data"]["resume_required"] is False
+    assert ws.sent[1]["seq"] == 1
+    conn.ack(1)
+    assert 1 not in state.outbox
+    await manager.unbind(conn)
+
+
+async def test_action_roundtrip(settings):
+    manager = ConnectionManager(settings)
+    ws = FakeWebSocket()
+    conn = Connection(ws, settings, manager)
+    await manager.bind(conn, HelloData(device_id="dev"))
+
+    task = asyncio.create_task(
+        conn.execute_action(ActionSpec(type="tap", x=10, y=20, target_text="发送"), "tap send")
+    )
+    frame = await _wait_for_type(ws, "action")
+    assert frame["data"]["action"]["type"] == "tap"
+    action_id = frame["data"]["action_id"]
+
+    conn.resolve_action(ActionResultData(action_id=action_id, status="ok"))
+    result = await task
+    assert result.status == "ok"
+    await manager.unbind(conn)
+
+
+async def test_approval_roundtrip(settings):
+    manager = ConnectionManager(settings)
+    ws = FakeWebSocket()
+    conn = Connection(ws, settings, manager)
+    await manager.bind(conn, HelloData(device_id="dev"))
+
+    risk = RiskAssessment(RiskLevel.HIGH, "确认发送", "敏感操作")
+    task = asyncio.create_task(
+        conn.request_approval(ActionSpec(type="tap", x=1, y=2, target_text="发送"), risk, None)
+    )
+    frame = await _wait_for_type(ws, "approval_request")
+    request_id = frame["data"]["request_id"]
+    conn.resolve_approval(request_id, True)
+    assert await task is True
+    await manager.unbind(conn)
+
+
+async def test_reconnect_replays_only_unacked(settings):
+    manager = ConnectionManager(settings)
+    ws1 = FakeWebSocket()
+    conn1 = Connection(ws1, settings, manager)
+    state = await manager.bind(conn1, HelloData(device_id="dev"))
+    await conn1.send_event("agent_reply", {"text": "one"})
+    await conn1.send_event("agent_reply", {"text": "two"})
+    conn1.ack(1)
+    await manager.unbind(conn1)
+
+    ws2 = FakeWebSocket()
+    conn2 = Connection(ws2, settings, manager)
+    await manager.bind(conn2, HelloData(device_id="dev", last_received_seq=1))
+    replies = [f for f in ws2.sent if f["type"] == "agent_reply"]
+    assert [f["data"]["text"] for f in replies] == ["two"]
+    assert ws2.sent[0]["data"]["resume_required"] is False
+    assert state.outbox
+    await manager.unbind(conn2)
+
+
+async def test_new_connection_replaces_old(settings):
+    manager = ConnectionManager(settings)
+    ws1 = FakeWebSocket()
+    conn1 = Connection(ws1, settings, manager)
+    await manager.bind(conn1, HelloData(device_id="dev"))
+
+    ws2 = FakeWebSocket()
+    conn2 = Connection(ws2, settings, manager)
+    await manager.bind(conn2, HelloData(device_id="dev"))
+    await asyncio.sleep(0.02)
+
+    assert ws1.closed
+    assert ws1.close_code == 4001
+    with pytest.raises(ConnectionClosed):
+        await conn1.send_event("agent_reply", {"text": "stale"})
+    await manager.unbind(conn2)

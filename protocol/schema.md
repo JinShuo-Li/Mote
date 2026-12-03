@@ -45,9 +45,9 @@
 ### 2.1 握手
 
 1. 客户端建立 WebSocket 连接（携带 token）。
-2. 服务端立即下发 `server_hello`（瞬态）。
-3. 客户端在 5 秒内发送 `hello`，携带 `device_id` 与本地已收到的最大 `seq`。
-4. 服务端绑定设备，补发未 ACK 的持久消息（`seq > last_received_seq`），随后开始正常收发。
+2. 客户端在 5 秒内发送 `hello`，携带 `device_id` 与本地已收到的最大 `seq`。
+3. 服务端校验后回复 `server_hello`（瞬态），携带会话与恢复信息。
+4. 服务端补发未 ACK 的持久消息（`seq > last_received_seq`），随后开始正常收发。
 5. 5 秒内未收到 `hello`，服务端以关闭码 `4003` 断开。
 
 ### 2.2 心跳
@@ -269,7 +269,7 @@
 
 ### 4.1 `server_hello`（瞬态）
 
-连接建立后立即下发。
+服务端收到 `hello` 后回复。
 
 ```json
 {
@@ -499,8 +499,8 @@ Agent 的最终文本回复。
 
 ```text
 客户端 → 连接 /ws?token=***
-服务端 → server_hello
 客户端 → hello {last_received_seq: 41}
+服务端 → server_hello {last_seq, resume_required}
 服务端 → (补发 seq 42..N 的未 ACK 消息)
 客户端 → ui_tree
 客户端 → user_message "给张三发消息说我晚点到"
