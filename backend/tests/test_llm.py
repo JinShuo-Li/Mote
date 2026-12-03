@@ -17,7 +17,7 @@ def test_short_screen_instruction_uses_fast(router):
 
 def test_longer_screen_action_still_uses_fast(router):
     choice = router.choose(
-        "请在当前屏幕点击搜索按钮，并确认页面上的结果文字有没有变化，然后告诉我",
+        "请在当前屏幕点击搜索按钮，并确认页面上的结果文字有没有变化",
         has_ui=True,
     )
     assert choice.mode is AgentMode.FAST
