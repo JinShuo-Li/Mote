@@ -188,6 +188,7 @@ class DotOverlayManager(
         private var touchX = 0f
         private var touchY = 0f
         private var moved = false
+        private var expandedForDrag = false
         private var velocityTracker: VelocityTracker? = null
         private val touchSlop = ViewConfiguration.get(service).scaledTouchSlop
 
@@ -197,21 +198,33 @@ class DotOverlayManager(
                 MotionEvent.ACTION_DOWN -> {
                     snapAnimator?.cancel()
                     stateJob?.cancel()
-                    if (docked) expandForTouch(view)
                     initialX = params.x
                     initialY = params.y
                     touchX = event.rawX
                     touchY = event.rawY
                     moved = false
+                    expandedForDrag = false
                     velocityTracker?.recycle()
                     velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     velocityTracker?.addMovement(event)
-                    val dx = event.rawX - touchX
-                    val dy = event.rawY - touchY
-                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) moved = true
+                    var dx = event.rawX - touchX
+                    var dy = event.rawY - touchY
+                    if (!moved && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        moved = true
+                        if (docked) {
+                            expandForTouch(view)
+                            initialX = params.x
+                            initialY = params.y
+                            touchX = event.rawX
+                            touchY = event.rawY
+                            expandedForDrag = true
+                            dx = 0f
+                            dy = 0f
+                        }
+                    }
                     if (moved) {
                         params.x = initialX + dx.roundToInt()
                         params.y = initialY + dy.roundToInt()
@@ -229,7 +242,7 @@ class DotOverlayManager(
                         if (abs(velocityX) > 700f) dockRight = velocityX > 0
                         snapToEdge(view)
                     } else {
-                        showPanel()
+                        openPanelFromDot()
                     }
                     return true
                 }
@@ -241,6 +254,26 @@ class DotOverlayManager(
                 }
             }
             return false
+        }
+    }
+
+    private fun openPanelFromDot() {
+        val view = dotView
+        if (view == null) {
+            showPanel()
+            return
+        }
+        if (!docked) {
+            showPanel()
+            return
+        }
+        stateJob?.cancel()
+        scope.launch {
+            (view as? DotShapeView)?.setDockRight(dockRight)
+            animateWindow(view, 1f, poppedX(view.width), 220)
+            docked = false
+            delay(80)
+            showPanel()
         }
     }
 
@@ -362,14 +395,15 @@ class DotOverlayManager(
     }
 
     private suspend fun popOut(view: View) {
-        val targetX = if (dockRight) {
-            (service.resources.displayMetrics.widthPixels - view.width - 12.dp()).coerceAtLeast(0)
-        } else {
-            12.dp()
-        }
         (view as? DotShapeView)?.setDockRight(dockRight)
-        animateWindow(view, 1f, targetX, 240)
+        animateWindow(view, 1f, poppedX(view.width), 240)
         docked = false
+    }
+
+    private fun poppedX(viewWidth: Int): Int = if (dockRight) {
+        (service.resources.displayMetrics.widthPixels - viewWidth - 12.dp()).coerceAtLeast(0)
+    } else {
+        12.dp()
     }
 
     private suspend fun dockIn(view: View) {
@@ -490,24 +524,19 @@ class DotOverlayManager(
             setTextColor(ink)
         }
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val status = TextView(context).apply {
-            textSize = 11f
-            setTextColor(teal)
-            setPadding(10.dp(), 5.dp(), 10.dp(), 5.dp())
-            background = roundedBackground(Color.rgb(220, 235, 231), 20)
-        }
-        header.addView(status)
         header.addView(
             panelButton("关闭", primary = false).apply {
                 setOnClickListener { hidePanel() }
-                setPadding(12.dp(), 8.dp(), 12.dp(), 8.dp())
+                setPadding(14.dp(), 8.dp(), 14.dp(), 8.dp())
             },
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { marginStart = 8.dp() },
         )
-        root.addView(header)
+        root.addView(
+            header,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = 14.dp() },
+        )
 
         val messageList = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -598,6 +627,14 @@ class DotOverlayManager(
         try {
             windowManager.addView(root, params)
             panelView = root
+            root.translationY = params.height.toFloat()
+            root.alpha = 0f
+            root.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(280)
+                .setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f))
+                .start()
         } catch (error: SecurityException) {
             runtime.state.addLog("交互面板创建失败：${error.message ?: "权限不足"}")
             return
@@ -614,20 +651,6 @@ class DotOverlayManager(
             combine(runtime.client.status, runtime.state.agentStatus) { link, agent ->
                 Triple(link, agent.state, agent.detail)
             }.collect { (link, agentState, _) ->
-                val linkLabel = when (link.state) {
-                    LinkState.READY -> "已连接"
-                    LinkState.CONNECTED -> "握手中"
-                    LinkState.CONNECTING -> "连接中"
-                    LinkState.RECONNECTING -> "重连中"
-                    LinkState.ERROR -> "连接错误"
-                    LinkState.DISCONNECTED -> "未连接"
-                }
-                status.text = when {
-                    agentState == "thinking" -> "$linkLabel · 思考中"
-                    agentState == "acting" -> "$linkLabel · 执行中"
-                    agentState == "waiting_approval" -> "$linkLabel · 待审批"
-                    else -> linkLabel
-                }
                 val connected = link.state == LinkState.READY || link.state == LinkState.CONNECTED
                 send.isEnabled = connected
                 voice.isEnabled = connected
@@ -745,14 +768,29 @@ class DotOverlayManager(
             marginEnd = 3.dp()
         }
 
-    fun hidePanel() {
+    fun hidePanel(animate: Boolean = true) {
+        val view = panelView ?: return
+        panelView = null
         panelScope?.cancel()
         panelScope = null
-        panelView?.let(::removeViewSafely)
-        panelView = null
-        runtime.state.setPanelVisible(false)
-        dotView?.visibility = View.VISIBLE
-        updateDotState(runtime.state.visualState.value)
+        view.animate().cancel()
+        val finish = {
+            removeViewSafely(view)
+            runtime.state.setPanelVisible(false)
+            dotView?.visibility = View.VISIBLE
+            updateDotState(runtime.state.visualState.value)
+        }
+        if (animate) {
+            view.animate()
+                .translationY(view.height.toFloat())
+                .alpha(0f)
+                .setDuration(200)
+                .setInterpolator(PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withEndAction { finish() }
+                .start()
+        } else {
+            finish()
+        }
     }
 
     private fun removeViewSafely(view: View) {
@@ -767,7 +805,7 @@ class DotOverlayManager(
     }
 
     fun destroy() {
-        hidePanel()
+        hidePanel(animate = false)
         stateJob?.cancel()
         dotAnimator?.cancel()
         snapAnimator?.cancel()
