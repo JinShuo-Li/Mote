@@ -40,6 +40,8 @@ class Settings(BaseSettings):
 
     llm_timeout_s: float = 60.0
     llm_max_tokens: int = 2048
+    fast_reasoning_effort: str = "low"
+    reasoning_effort: str = "high"
     max_react_steps: int = 6
     max_actions_per_run: int = 8
 

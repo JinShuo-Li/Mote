@@ -193,6 +193,9 @@ class LLMClient:
         }
         if choice.mode is AgentMode.FAST:
             kwargs["temperature"] = 0.2
+            kwargs["reasoning_effort"] = self._settings.fast_reasoning_effort
+        else:
+            kwargs["reasoning_effort"] = self._settings.reasoning_effort
         if tools:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = "auto"
