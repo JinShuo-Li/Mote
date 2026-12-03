@@ -1,8 +1,9 @@
 """APScheduler-backed proactive task scheduler.
 
 Tasks are persisted in SQLite and re-registered on startup. Firing a task calls
-an async callback (wired to the agent + WebSocket manager) so the result can be
-pushed to the phone as a ``proactive_push``.
+an async callback (wired to the agent + WebSocket manager) with
+``origin="scheduled_routine"``, so the agent can enforce read-only tool policy
+and the result can be pushed to the phone as a ``proactive_push``.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 MAX_TASKS_PER_DEVICE = 20
 
-TaskFireHandler = Callable[[TaskRecord], Awaitable[None]]
+TaskFireHandler = Callable[[TaskRecord, str], Awaitable[None]]
 
 
 class SchedulerError(ValueError):
@@ -147,6 +148,6 @@ class TaskScheduler:
             logger.warning("no on_fire handler configured; task %s skipped", task_id)
             return
         try:
-            await self.on_fire(task)
+            await self.on_fire(task, "scheduled_routine")
         except Exception:
             logger.exception("scheduled task %s handler failed", task_id)

@@ -47,12 +47,12 @@ async def test_fire_updates_last_run(env):
     scheduler, memory = env
     fired = []
 
-    async def on_fire(task):
-        fired.append(task.id)
+    async def on_fire(task, origin):
+        fired.append((task.id, origin))
 
     scheduler.on_fire = on_fire
     task = await scheduler.schedule("dev", name="t", cron="*/5 * * * *", prompt="ping")
     await scheduler._fire(task.id)
-    assert fired == [task.id]
+    assert fired == [(task.id, "scheduled_routine")]
     stored = await memory.get_task(task.id)
     assert stored is not None and stored.last_run_at is not None

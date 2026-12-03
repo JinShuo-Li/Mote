@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from fastapi import FastAPI, WebSocket
 
 from dot_agent import __version__
-from dot_agent.agent import AgentRuntime
+from dot_agent.agent import AgentOrigin, AgentRuntime
 from dot_agent.config import Settings, get_settings
 from dot_agent.connection import ConnectionManager
 from dot_agent.gateway import WebSocketGateway
@@ -54,8 +54,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         gateway=gateway,
     )
 
-    async def on_task_fire(task: TaskRecord) -> None:
-        text = await agent.render_proactive(task)
+    async def on_task_fire(task: TaskRecord, origin: AgentOrigin) -> None:
+        text = await agent.run_scheduled_routine(task, origin=origin)
         await manager.push_proactive(
             task.device_id,
             text=text,
@@ -103,6 +103,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "model_reasoning": settings.reasoning_model,
             "llm_configured": llm.configured,
             "scheduler_running": scheduler.running,
+            "mobile_ui_control": settings.enable_mobile_ui_control,
+            "scheduler_read_only": settings.scheduler_read_only,
+            "approval_timeout_seconds": settings.approval_timeout_seconds,
             "devices": manager.connected_devices(),
         }
 

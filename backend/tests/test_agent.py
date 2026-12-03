@@ -126,7 +126,8 @@ def _screen() -> ScreenContext:
 
 @pytest.fixture
 async def env(tmp_path):
-    settings = Settings(_env_file=None)
+    # Existing UI-flow tests exercise the explicitly-enabled mode.
+    settings = Settings(_env_file=None, enable_mobile_ui_control=True)
     memory = MemoryStore(tmp_path / "agent.db")
     await memory.connect()
     scheduler = TaskScheduler(settings, memory)
