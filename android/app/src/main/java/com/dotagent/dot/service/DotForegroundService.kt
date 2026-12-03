@@ -4,6 +4,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
@@ -29,6 +31,8 @@ class DotForegroundService : Service() {
     private lateinit var overlay: DotOverlayManager
     private lateinit var approvalOverlay: ApprovalOverlay
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var connectivity: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -37,6 +41,7 @@ class DotForegroundService : Service() {
         notifications.createChannels()
         overlay = DotOverlayManager(this, runtime)
         approvalOverlay = ApprovalOverlay(this, runtime)
+        watchNetwork()
         serviceScope.launch {
             runtime.client.status.collect { status ->
                 notifications.updateForeground(status.detail)
@@ -53,8 +58,11 @@ class DotForegroundService : Service() {
             runtime.client.events.collect { event ->
                 when (event) {
                     is DotEvent.ProactivePush -> {
-                        if (!notifications.showProactivePush(event.data)) {
+                        val quiet = runtime.settings.quietHours.isQuiet()
+                        if (!notifications.showProactivePush(event.data, quiet)) {
                             runtime.state.addLog("通知权限未开启；简报已保留在对话与悬浮球提醒中")
+                        } else if (quiet) {
+                            runtime.state.addLog("免打扰时段：简报已静音提醒")
                         }
                     }
                     is DotEvent.ApprovalRequest -> {
@@ -97,11 +105,37 @@ class DotForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        unregisterNetwork()
         approvalOverlay.destroy()
         overlay.destroy()
         runtime.client.disconnect()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun watchNetwork() {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                // Skip the 1-30 s backoff after Wi-Fi/cellular handover.
+                runtime.client.retryNow()
+            }
+        }
+        runCatching { manager.registerDefaultNetworkCallback(callback) }
+            .onSuccess {
+                connectivity = manager
+                networkCallback = callback
+            }
+    }
+
+    private fun unregisterNetwork() {
+        val manager = connectivity
+        val callback = networkCallback
+        if (manager != null && callback != null) {
+            runCatching { manager.unregisterNetworkCallback(callback) }
+        }
+        connectivity = null
+        networkCallback = null
     }
 
     companion object {

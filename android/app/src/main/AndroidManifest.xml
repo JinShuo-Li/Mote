@@ -41,6 +41,9 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
+        <receiver
+            android:name=".service.DotReminderReceiver"
+            android:exported="false" />
         <service
             android:name=".accessibility.DotAccessibilityService"
             android:exported="false"

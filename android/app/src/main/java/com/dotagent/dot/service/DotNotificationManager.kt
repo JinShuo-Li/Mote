@@ -63,7 +63,7 @@ class DotNotificationManager(private val context: Context) {
         if (canNotify()) manager.notify(SERVICE_NOTIFICATION_ID, foregroundNotification(status))
     }
 
-    fun showProactivePush(push: ProactivePushData): Boolean {
+    fun showProactivePush(push: ProactivePushData, quiet: Boolean = false): Boolean {
         if (!canNotify()) return false
         val title = push.title.ifBlank {
             when (push.kind) {
@@ -73,18 +73,49 @@ class DotNotificationManager(private val context: Context) {
             }
         }
         val plainText = MarkdownPlainText.toPlainText(push.text)
+        val snooze = Intent(context, DotReminderReceiver::class.java).apply {
+            action = DotReminderReceiver.ACTION_SNOOZE
+            putExtra(DotReminderReceiver.EXTRA_TITLE, title)
+            putExtra(DotReminderReceiver.EXTRA_TEXT, plainText)
+        }
+        val snoozePending = PendingIntent.getBroadcast(
+            context,
+            push.messageId.hashCode(),
+            snooze,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val notification = NotificationCompat.Builder(context, PUSH_CHANNEL)
             .setSmallIcon(R.drawable.ic_dot)
             .setContentTitle(title)
             .setContentText(plainText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(plainText).setSummaryText("来自 Dot 定时任务"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(plainText).setSummaryText("来自 Dot"))
             .setContentIntent(mainActivityPendingIntent(push.messageId))
+            .addAction(0, "打开", mainActivityPendingIntent(push.messageId))
+            .addAction(0, "1 小时后提醒", snoozePending)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(if (quiet) 0 else NotificationCompat.DEFAULT_ALL)
+            .setSilent(quiet)
+            .build()
+        manager.notify(push.messageId.hashCode(), notification)
+        return true
+    }
+
+    fun showReminder(title: String, text: String): Boolean {
+        if (!canNotify()) return false
+        val notification = NotificationCompat.Builder(context, PUSH_CHANNEL)
+            .setSmallIcon(R.drawable.ic_dot)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(mainActivityPendingIntent())
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .build()
-        manager.notify(push.messageId.hashCode(), notification)
+        manager.notify(("snooze-$title-$text").hashCode(), notification)
         return true
     }
 
