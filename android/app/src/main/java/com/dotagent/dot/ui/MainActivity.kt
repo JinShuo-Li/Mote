@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dotagent.dot.dotRuntime
+import com.dotagent.dot.service.DotForegroundService
 import com.dotagent.dot.ui.theme.DotTheme
 
 class MainActivity : ComponentActivity() {
@@ -64,6 +65,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         permissionsVersion.intValue++
         dotRuntime.state.markPushRead()
+        // UI control is only safe when the approval surfaces exist; the dot,
+        // panel and overlay all live in the foreground service.
+        if (dotRuntime.settings.uiControlEnabled && !DotForegroundService.isRunning) {
+            DotForegroundService.start(this)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -47,7 +47,17 @@ $env:JAVA_HOME = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
 
 客户端在 `hello` 与每条 `user_message` 中携带当前 `conversation_id`；服务端回复和简报携带各自的 `conversation_id`，客户端据此归档。历史页通过鉴权 HTTP `GET /history/conversations` 与 `GET /history` 回填，`DELETE /history` 同时清空本机与服务端。
 
-`AccessibilityService` 属于系统“特殊访问”能力，不是普通运行时权限。APK 的 `uses-permission` 仍只有网络、前台服务、通知和悬浮窗；无障碍服务需要用户在主界面跳转系统设置后手动开启。屏幕感知与手机操作各有独立开关，默认关闭；关闭后不采集、不执行。
+`AccessibilityService` 属于系统“特殊访问”能力，不是普通运行时权限。APK 的 `uses-permission` 只有网络、前台服务、通知、悬浮窗和“忽略电池优化”；无障碍服务需要用户在主界面跳转系统设置后手动开启。屏幕感知与手机操作各有独立开关，默认关闭；关闭后不采集、不执行。
+
+### 审批在哪里显示
+
+服务端默认**不要求**高危审批（`DOT_ACTION_APPROVAL_ENABLED=false`）；打开该开关后，审批会同时出现在三个位置：
+
+- **全屏审批卡**：覆盖当前应用，带倒计时、批准、拒绝；
+- **悬浮球面板**：审批待处理时 Dot 变红并脉冲，点开后面板顶部显示同一张审批卡；
+- **高优先级通知**：带“打开审批”按钮，作为通知权限可用时的兜底。
+
+开启“允许操作手机”前必须先授予悬浮窗权限，App 会主动拦截并跳转授权页；同时会启动常驻服务。这样审批卡不会因为服务未运行或悬浮窗权限缺失而无处显示。
 
 ## 已实现功能
 
@@ -98,6 +108,18 @@ Start-Process 'C:\Android\Sdk\emulator\emulator.exe' -ArgumentList '-avd','dot_p
 ```
 
 `dot_phone` 使用 Pixel 7、Android 35 Google APIs x86_64 镜像；AVD 配置开启 `hw.keyboard=yes`、`hw.audioInput=yes` 和 host GPU。系统语音识别是否可用取决于模拟器内是否安装识别服务，Google APIs 镜像不保证包含该服务。
+
+Debug 包内置审批测试广播，可在不连后端的情况下检查三种审批界面：
+
+```powershell
+& adb shell appops set com.dotagent.dot SYSTEM_ALERT_WINDOW allow
+& adb shell am broadcast -p com.dotagent.dot -a com.dotagent.dot.DEBUG_CONNECT
+& adb shell am broadcast -p com.dotagent.dot -a com.dotagent.dot.DEBUG_APPROVAL
+# 只看悬浮球面板（跳过全屏卡）：
+& adb shell am broadcast -p com.dotagent.dot -a com.dotagent.dot.DEBUG_APPROVAL --ez panel_only true
+```
+
+该广播只存在于 Debug 源集，发布包不包含。
 
 ## 协议
 

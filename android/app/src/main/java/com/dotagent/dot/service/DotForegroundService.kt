@@ -36,6 +36,7 @@ class DotForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         runtime = dotRuntime
         notifications = DotNotificationManager(this)
         notifications.createChannels()
@@ -66,8 +67,14 @@ class DotForegroundService : Service() {
                         }
                     }
                     is DotEvent.ApprovalRequest -> {
+                        // Always post the high-priority notification: it is the
+                        // only surface that works when the overlay permission
+                        // has been revoked. The full-screen card and the panel
+                        // remain the primary approval surfaces.
+                        val notified = notifications.showApprovalRequest(event.data)
                         if (!Settings.canDrawOverlays(this@DotForegroundService)) {
-                            if (!notifications.showApprovalRequest(event.data)) {
+                            runtime.state.addLog("审批无法全屏显示：未授予悬浮窗权限")
+                            if (!notified) {
                                 runtime.state.addLog("审批已保留在主界面；请开启通知或悬浮窗权限")
                             }
                         }
@@ -105,6 +112,7 @@ class DotForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        isRunning = false
         unregisterNetwork()
         approvalOverlay.destroy()
         overlay.destroy()
@@ -142,6 +150,11 @@ class DotForegroundService : Service() {
         const val ACTION_START = "com.dotagent.dot.action.START"
         const val ACTION_SHOW_OVERLAY = "com.dotagent.dot.action.SHOW_OVERLAY"
         const val ACTION_STOP = "com.dotagent.dot.action.STOP"
+
+        /** True while the foreground service (and therefore the dot) is alive. */
+        @Volatile
+        var isRunning: Boolean = false
+            private set
 
         fun start(context: Context, action: String = ACTION_START) {
             val intent = Intent(context, DotForegroundService::class.java).setAction(action)

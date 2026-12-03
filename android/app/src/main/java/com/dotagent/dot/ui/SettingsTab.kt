@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -197,6 +198,7 @@ internal fun SettingsTab(runtime: DotRuntime, permissionVersion: Int) {
                     screenContext = enabled
                     runtime.settings.screenContextEnabled = enabled
                     if (enabled) {
+                        DotForegroundService.start(context)
                         DotAccessibilityService.instance?.refreshScreen()
                     } else {
                         DotAccessibilityService.instance?.clearScreen()
@@ -210,13 +212,28 @@ internal fun SettingsTab(runtime: DotRuntime, permissionVersion: Int) {
             )
             SettingRow(
                 title = "允许操作手机",
-                subtitle = "点击、滑动、输入仍需服务端安全开关和高危审批。",
+                subtitle = "点击、滑动、输入受服务端开关控制；高危动作是否审批由服务端决定。",
                 checked = uiControl,
                 enabled = accessibilityActive && screenContext,
                 onCheckedChange = { enabled ->
-                    uiControl = enabled
-                    runtime.settings.uiControlEnabled = enabled
-                    runtime.connect()
+                    if (enabled && !Settings.canDrawOverlays(context)) {
+                        Toast.makeText(
+                            context,
+                            "请先授予悬浮窗权限，否则审批卡无法在操作期间显示",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}"),
+                            ),
+                        )
+                    } else {
+                        uiControl = enabled
+                        runtime.settings.uiControlEnabled = enabled
+                        if (enabled) DotForegroundService.start(context)
+                        runtime.connect()
+                    }
                 },
             )
             OutlinedButton(onClick = {

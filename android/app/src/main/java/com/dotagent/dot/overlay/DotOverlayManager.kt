@@ -33,6 +33,9 @@ import android.widget.Toast
 import com.dotagent.dot.DotRuntime
 import com.dotagent.dot.markdown.MarkdownTextView
 import com.dotagent.dot.network.LinkState
+import com.dotagent.dot.state.ApprovalPhase
+import com.dotagent.dot.state.ApprovalPolicy
+import com.dotagent.dot.state.ApprovalUiState
 import com.dotagent.dot.state.ChatMessage
 import com.dotagent.dot.state.DotVisualState
 import com.dotagent.dot.voice.VoiceInputActivity
@@ -65,6 +68,7 @@ class DotOverlayManager(
     private var pulseAnimator: AnimatorSet? = null
     private var stateJob: Job? = null
     private var panelView: LinearLayout? = null
+    private var approvalCountdownJob: Job? = null
     private var docked = true
     private var dockRight = true
     private var currentDotColor = Color.rgb(56, 102, 101)
@@ -536,6 +540,21 @@ class DotOverlayManager(
             ).apply { bottomMargin = 14.dp() },
         )
 
+        // Approvals are hosted inside the panel too: the full-screen overlay is
+        // the primary surface, but if it cannot appear the user can still open
+        // the dot and approve here instead of losing the turn.
+        val approvalHost = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        root.addView(
+            approvalHost,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
         val messageList = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 8.dp(), 0, 8.dp())
@@ -583,7 +602,7 @@ class DotOverlayManager(
         root.addView(
             TextView(context).apply {
                 text = if (runtime.settings.screenContextEnabled) {
-                    "屏幕感知已开启 · 高危动作仍需手机确认"
+                    "屏幕感知已开启 · 可随时点“停止”中断"
                 } else {
                     "屏幕感知未开启 · 手机 UI 动作会被安全忽略"
                 }
@@ -614,7 +633,7 @@ class DotOverlayManager(
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
-            (service.resources.displayMetrics.heightPixels * 0.56f).roundToInt(),
+            (service.resources.displayMetrics.heightPixels * 0.68f).roundToInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
@@ -646,6 +665,11 @@ class DotOverlayManager(
             }
         }
         currentScope.launch {
+            runtime.state.approval.collect { state ->
+                renderApproval(approvalHost, state)
+            }
+        }
+        currentScope.launch {
             combine(runtime.client.status, runtime.state.agentStatus) { link, agent ->
                 Triple(link, agent.state, agent.detail)
             }.collect { (link, agentState, _) ->
@@ -661,6 +685,97 @@ class DotOverlayManager(
                     input.setText(draft)
                     input.setSelection(draft.length)
                 }
+            }
+        }
+    }
+
+    private fun renderApproval(host: LinearLayout, state: ApprovalUiState?) {
+        approvalCountdownJob?.cancel()
+        approvalCountdownJob = null
+        host.removeAllViews()
+        if (state == null || state.phase != ApprovalPhase.ACTIVE) {
+            host.visibility = View.GONE
+            return
+        }
+        val request = state.request
+        val card = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp())
+            background = roundedBackground(
+                Color.rgb(255, 241, 243),
+                18,
+                Color.rgb(196, 92, 112),
+                1,
+            )
+        }
+        card.addView(TextView(service).apply {
+            text = "高危操作审批"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(163, 68, 94))
+        })
+        card.addView(TextView(service).apply {
+            text = request.title
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(36, 51, 49))
+            setPadding(0, 4.dp(), 0, 4.dp())
+        })
+        card.addView(TextView(service).apply {
+            text = buildString {
+                append(request.reason)
+                append("\n")
+                append(ApprovalPolicy.describeAction(request.action))
+                if (!request.summary.isNullOrBlank()) {
+                    append("\n")
+                    append(request.summary)
+                }
+            }
+            textSize = 12f
+            setTextColor(Color.rgb(74, 63, 66))
+        })
+        val countdown = TextView(service).apply {
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(163, 68, 94))
+            setPadding(0, 8.dp(), 0, 4.dp())
+        }
+        card.addView(countdown)
+        val deny = panelButton("拒绝", primary = false)
+        val approve = panelButton("批准", primary = true)
+        val buttons = LinearLayout(service).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(deny, weightedButtonParams())
+            addView(approve, weightedButtonParams())
+        }
+        card.addView(buttons)
+        approve.setOnClickListener {
+            if (!runtime.respondToApproval(approved = true)) {
+                Toast.makeText(service, "审批已失效", Toast.LENGTH_SHORT).show()
+            }
+        }
+        deny.setOnClickListener {
+            if (!runtime.respondToApproval(approved = false)) {
+                Toast.makeText(service, "审批已失效", Toast.LENGTH_SHORT).show()
+            }
+        }
+        host.addView(
+            card,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = 8.dp() },
+        )
+        host.visibility = View.VISIBLE
+        approvalCountdownJob = scope.launch {
+            while (true) {
+                val remaining = ApprovalPolicy.remainingSeconds(state.expiresAt)
+                if (remaining <= 0) {
+                    runtime.expireApproval(request.requestId, request.turnId)
+                    break
+                }
+                countdown.text = "剩余 ${remaining}s · 到期自动拒绝"
+                delay(250)
             }
         }
     }
@@ -769,6 +884,8 @@ class DotOverlayManager(
     fun hidePanel(animate: Boolean = true) {
         val view = panelView ?: return
         panelView = null
+        approvalCountdownJob?.cancel()
+        approvalCountdownJob = null
         panelScope?.cancel()
         panelScope = null
         view.animate().cancel()
@@ -804,6 +921,8 @@ class DotOverlayManager(
 
     fun destroy() {
         hidePanel(animate = false)
+        approvalCountdownJob?.cancel()
+        approvalCountdownJob = null
         stateJob?.cancel()
         dotAnimator?.cancel()
         snapAnimator?.cancel()

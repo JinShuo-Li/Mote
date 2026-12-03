@@ -150,11 +150,7 @@ class DotStateStore(private val history: HistoryStore? = null) {
 
     fun setAgentStatus(status: AgentStatusData) {
         _agentStatus.value = status
-        _visualState.value = when {
-            status.state in BUSY_STATES -> DotVisualState.BUSY
-            unread && !_panelVisible.value -> DotVisualState.ATTENTION
-            else -> DotVisualState.IDLE
-        }
+        refreshVisualState()
     }
 
     fun onAgentReply(message: ChatMessage) {
@@ -178,7 +174,7 @@ class DotStateStore(private val history: HistoryStore? = null) {
 
     fun markPushRead() {
         unread = false
-        if (_agentStatus.value.state == "idle") _visualState.value = DotVisualState.IDLE
+        refreshVisualState()
     }
 
     fun setPanelVisible(visible: Boolean) {
@@ -186,17 +182,27 @@ class DotStateStore(private val history: HistoryStore? = null) {
         if (visible) {
             markPushRead()
         } else {
-            _visualState.value = when {
-                _agentStatus.value.state in BUSY_STATES -> DotVisualState.BUSY
-                unread -> DotVisualState.ATTENTION
-                else -> DotVisualState.IDLE
-            }
+            refreshVisualState()
         }
     }
 
     private fun markUnread() {
         unread = true
-        if (!_panelVisible.value) _visualState.value = DotVisualState.ATTENTION
+        if (!_panelVisible.value) refreshVisualState()
+    }
+
+    /**
+     * A pending approval is the strongest signal: the dot turns red and pulses
+     * even though the server reports ``waiting_approval`` (a busy state).
+     */
+    private fun refreshVisualState() {
+        val approvalActive = _approval.value?.phase == ApprovalPhase.ACTIVE
+        _visualState.value = when {
+            approvalActive && !_panelVisible.value -> DotVisualState.ATTENTION
+            _agentStatus.value.state in BUSY_STATES -> DotVisualState.BUSY
+            unread && !_panelVisible.value -> DotVisualState.ATTENTION
+            else -> DotVisualState.IDLE
+        }
     }
 
     fun setVoiceDraft(text: String) {
@@ -218,6 +224,7 @@ class DotStateStore(private val history: HistoryStore? = null) {
             message = if (expired) "审批时间无效或已过期，未展示确认按钮" else "",
         )
         if (expired) addLog("拒绝展示无效或已过期的审批 ${request.requestId}")
+        refreshVisualState()
     }
 
     @Synchronized
@@ -229,12 +236,14 @@ class DotStateStore(private val history: HistoryStore? = null) {
         ) return false
         if (ApprovalPolicy.isExpired(current.request)) {
             _approval.value = current.copy(phase = ApprovalPhase.EXPIRED, message = "审批已过期，未发送响应")
+            refreshVisualState()
             return false
         }
         _approval.value = current.copy(
             phase = if (approved) ApprovalPhase.APPROVED else ApprovalPhase.DENIED,
             message = if (approved) "已批准，仅本次生效" else "已拒绝",
         )
+        refreshVisualState()
         return true
     }
 
@@ -245,6 +254,7 @@ class DotStateStore(private val history: HistoryStore? = null) {
         if (current.phase == ApprovalPhase.EXPIRED && current.message == message) return true
         _approval.value = current.copy(phase = ApprovalPhase.EXPIRED, message = message)
         addLog("审批 $requestId（$turnId）已关闭：$message")
+        refreshVisualState()
         return true
     }
 

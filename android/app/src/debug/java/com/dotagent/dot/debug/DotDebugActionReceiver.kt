@@ -9,13 +9,17 @@ import com.dotagent.dot.accessibility.DotAccessibilityService
 import com.dotagent.dot.service.DotForegroundService
 import com.dotagent.dot.network.protocol.ActionRequestData
 import com.dotagent.dot.network.protocol.ActionResultData
+import com.dotagent.dot.network.protocol.ActionSpec
+import com.dotagent.dot.network.protocol.ApprovalRequestData
 import com.dotagent.dot.network.protocol.DotProtocol
 import com.dotagent.dot.network.protocol.ProactivePushData
+import com.dotagent.dot.overlay.ApprovalOverlay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.Instant
 
 /** Debug-only bridge used by instrumented tests to exercise the executor. */
 class DotDebugActionReceiver : BroadcastReceiver() {
@@ -37,6 +41,28 @@ class DotDebugActionReceiver : BroadcastReceiver() {
         }
         if (intent.action == ACTION_FEEDBACK) {
             DotAccessibilityService.instance?.demoFeedback()
+            return
+        }
+        if (intent.action == ACTION_APPROVAL) {
+            ApprovalOverlay.debugSuppressed = intent.getBooleanExtra(EXTRA_PANEL_ONLY, false)
+            DotForegroundService.start(context)
+            app.runtime.state.onApprovalRequest(
+                ApprovalRequestData(
+                    requestId = "debug-approval-${System.currentTimeMillis()}",
+                    turnId = "debug-turn",
+                    riskLevel = "high",
+                    title = "确认发送消息",
+                    reason = "调试审批卡：目标按钮涉及发送，需要人工确认。",
+                    action = ActionSpec(
+                        type = "tap",
+                        targetText = "发送",
+                        x = 975,
+                        y = 2250,
+                    ),
+                    expiresAt = Instant.now().plusSeconds(120).toString(),
+                    timeoutSeconds = 120,
+                ),
+            )
             return
         }
         if (intent.action == ACTION_PUSH) {
@@ -91,11 +117,13 @@ class DotDebugActionReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION = "com.dotagent.dot.DEBUG_ACTION"
         const val ACTION_PUSH = "com.dotagent.dot.DEBUG_PUSH"
+        const val ACTION_APPROVAL = "com.dotagent.dot.DEBUG_APPROVAL"
         const val ACTION_CONNECT = "com.dotagent.dot.DEBUG_CONNECT"
         const val ACTION_SEND = "com.dotagent.dot.DEBUG_SEND"
         const val ACTION_FEEDBACK = "com.dotagent.dot.DEBUG_FEEDBACK"
         const val EXTRA_ACTION_B64 = "action_b64"
         const val EXTRA_TEXT = "text"
         const val EXTRA_TEXT_B64 = "text_b64"
+        const val EXTRA_PANEL_ONLY = "panel_only"
     }
 }

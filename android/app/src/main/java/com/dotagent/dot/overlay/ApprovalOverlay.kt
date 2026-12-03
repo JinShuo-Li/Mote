@@ -45,6 +45,7 @@ class ApprovalOverlay(
     }
 
     private fun render(state: ApprovalUiState?) {
+        if (debugSuppressed) return
         if (state == null || state.phase != ApprovalPhase.ACTIVE) {
             val wasVisible = approvalView != null
             hide()
@@ -161,6 +162,8 @@ class ApprovalOverlay(
             startCountdown(state)
         } catch (error: SecurityException) {
             runtime.state.addLog("审批悬浮卡创建失败：${error.message ?: "权限不足"}")
+        } catch (error: RuntimeException) {
+            runtime.state.addLog("审批悬浮卡创建失败：${error.message ?: error.javaClass.simpleName}")
         }
     }
 
@@ -217,4 +220,10 @@ class ApprovalOverlay(
     }
 
     private fun Int.dp(): Int = (this * service.resources.displayMetrics.density).roundToInt()
+
+    companion object {
+        /** Debug-only hook so the panel approval card can be exercised alone. */
+        @Volatile
+        var debugSuppressed: Boolean = false
+    }
 }
