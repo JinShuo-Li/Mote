@@ -21,10 +21,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,21 +38,31 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -69,7 +82,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -77,9 +93,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.dotagent.dot.DotRuntime
+import com.dotagent.dot.R
 import com.dotagent.dot.accessibility.DotAccessibilityService
 import com.dotagent.dot.data.ServerPresets
 import com.dotagent.dot.dotRuntime
+import com.dotagent.dot.markdown.MarkdownPlainText
 import com.dotagent.dot.markdown.MarkdownTextView
 import com.dotagent.dot.network.LinkState
 import com.dotagent.dot.service.DotForegroundService
@@ -124,30 +142,43 @@ private fun MainScreen(permissionVersion: Int) {
     val connection by runtime.client.status.collectAsState()
     val agentStatus by runtime.state.agentStatus.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { AppHeader(connection.state, agentStatus.state) },
+        topBar = {
+            AppHeader(
+                link = connection.state,
+                agent = agentStatus.state,
+                showChatActions = !showHistory && tab == 0,
+                onNewChat = {
+                    runtime.state.startNewChat()
+                    showHistory = false
+                    tab = 0
+                },
+                onHistory = { showHistory = true },
+            )
+        },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                    label = { Text("对话") },
-                )
-                NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
-                    label = { Text("历史") },
-                )
-                NavigationBarItem(
-                    selected = tab == 2,
-                    onClick = { tab = 2 },
-                    icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                    label = { Text("设置") },
-                )
+            if (!showHistory && !imeVisible) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBarItem(
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
+                        icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                        label = { Text("对话") },
+                        colors = navigationColors(),
+                    )
+                    NavigationBarItem(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                        label = { Text("设置") },
+                        colors = navigationColors(),
+                    )
+                }
             }
         },
     ) { padding ->
@@ -156,9 +187,17 @@ private fun MainScreen(permissionVersion: Int) {
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            when (tab) {
-                0 -> ChatTab(runtime)
-                1 -> HistoryTab(runtime)
+            when {
+                showHistory -> HistoryTab(
+                    runtime = runtime,
+                    onBack = { showHistory = false },
+                    onOpenConversation = { conversationId ->
+                        runtime.state.selectConversation(conversationId)
+                        showHistory = false
+                        tab = 0
+                    },
+                )
+                tab == 0 -> ChatTab(runtime)
                 else -> SettingsTab(runtime, permissionVersion)
             }
         }
@@ -166,7 +205,14 @@ private fun MainScreen(permissionVersion: Int) {
 }
 
 @Composable
-private fun AppHeader(link: LinkState, agent: String) {
+private fun AppHeader(
+    link: LinkState,
+    agent: String,
+    showChatActions: Boolean,
+    onNewChat: () -> Unit,
+    onHistory: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -189,12 +235,78 @@ private fun AppHeader(link: LinkState, agent: String) {
             )
         }
         StatusPill(link, agent)
+        if (showChatActions) {
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "更多")
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    shape = RoundedCornerShape(22.dp),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 4.dp,
+                    shadowElevation = 14.dp,
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                    ),
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                "开启新聊天",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                        onClick = {
+                            menuOpen = false
+                            onNewChat()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                "历史记录",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.DateRange,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                        onClick = {
+                            menuOpen = false
+                            onHistory()
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun ChatTab(runtime: DotRuntime) {
     val messages by runtime.state.messages.collectAsState()
+    val activeConversationId by runtime.state.activeConversationId.collectAsState()
+    val visibleMessages = remember(messages, activeConversationId) {
+        messages.filter { it.conversationId == activeConversationId }
+    }
     val connection by runtime.client.status.collectAsState()
     val agentStatus by runtime.state.agentStatus.collectAsState()
     val approval by runtime.state.approval.collectAsState()
@@ -204,9 +316,9 @@ private fun ChatTab(runtime: DotRuntime) {
     val listState = rememberLazyListState()
     val connected = connection.state == LinkState.READY || connection.state == LinkState.CONNECTED
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    LaunchedEffect(visibleMessages.size) {
+        if (visibleMessages.isNotEmpty()) {
+            listState.animateScrollToItem(visibleMessages.size - 1)
         }
     }
     LaunchedEffect(approval?.request?.requestId, approval?.request?.turnId, approval?.phase) {
@@ -222,11 +334,18 @@ private fun ChatTab(runtime: DotRuntime) {
         }
     }
 
+    val density = LocalDensity.current
+    val imeBottom = WindowInsets.ime.getBottom(density)
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.weight(1f),
             state = listState,
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(
+                start = 18.dp,
+                end = 18.dp,
+                top = 12.dp,
+                bottom = 96.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             approval?.let { current ->
@@ -239,7 +358,7 @@ private fun ChatTab(runtime: DotRuntime) {
                     )
                 }
             }
-            if (messages.isEmpty()) {
+            if (visibleMessages.isEmpty()) {
                 item {
                     EmptyState(
                         title = "开始和 Dot 对话",
@@ -247,7 +366,7 @@ private fun ChatTab(runtime: DotRuntime) {
                     )
                 }
             }
-            items(messages.takeLast(100)) { message ->
+            items(visibleMessages.takeLast(100)) { message ->
                 MessageBubble(message)
             }
             if (localError.isNotBlank()) {
@@ -255,6 +374,9 @@ private fun ChatTab(runtime: DotRuntime) {
             }
         }
         Composer(
+            modifier = Modifier.offset(
+                y = -with(density) { imeBottom.toDp() },
+            ),
             draft = draft,
             onDraftChange = { draft = it },
             connected = connected,
@@ -273,6 +395,7 @@ private fun ChatTab(runtime: DotRuntime) {
 
 @Composable
 private fun Composer(
+    modifier: Modifier = Modifier,
     draft: String,
     onDraftChange: (String) -> Unit,
     connected: Boolean,
@@ -282,6 +405,7 @@ private fun Composer(
 ) {
     val context = LocalContext.current
     Surface(
+        modifier = modifier,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
         shadowElevation = 6.dp,
@@ -289,53 +413,133 @@ private fun Composer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .imePadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = onDraftChange,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("告诉 Dot 你想做什么…") },
-                shape = RoundedCornerShape(18.dp),
-                minLines = 1,
-                maxLines = 4,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    enabled = connected,
-                    onClick = onSend,
-                    modifier = Modifier.weight(1f),
-                ) { Text("发送") }
-                OutlinedButton(
-                    enabled = connected,
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconButton(
                     onClick = {
                         context.startActivity(Intent(context, VoiceInputActivity::class.java))
                     },
-                ) { Text("语音") }
-                OutlinedButton(
-                    enabled = agentState != "idle",
-                    onClick = onStop,
-                ) { Text("停止") }
+                    modifier = Modifier
+                        .size(46.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_mic),
+                        contentDescription = "语音",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                BasicTextField(
+                    value = draft,
+                    onValueChange = onDraftChange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 46.dp, max = 120.dp)
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            RoundedCornerShape(23.dp),
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    decorationBox = { inner ->
+                        if (draft.isEmpty()) {
+                            Text(
+                                "发消息…",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        inner()
+                    },
+                )
+                if (agentState != "idle") {
+                    IconButton(
+                        onClick = onStop,
+                        modifier = Modifier
+                            .size(46.dp)
+                            .background(MaterialTheme.colorScheme.error, CircleShape),
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "停止",
+                            tint = MaterialTheme.colorScheme.onError,
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = onSend,
+                        enabled = connected,
+                        modifier = Modifier
+                            .size(46.dp)
+                            .background(
+                                if (connected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                CircleShape,
+                            ),
+                    ) {
+                        Icon(
+                            Icons.Filled.Send,
+                            contentDescription = "发送",
+                            tint = if (connected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HistoryTab(runtime: DotRuntime) {
+private fun HistoryTab(
+    runtime: DotRuntime,
+    onBack: () -> Unit,
+    onOpenConversation: (String) -> Unit,
+) {
     val messages by runtime.state.messages.collectAsState()
-    val groups = remember(messages) {
-        messages.groupBy { it.timestamp.take(10) }.toSortedMap(compareByDescending { it })
+    val activeId by runtime.state.activeConversationId.collectAsState()
+    val conversations = remember(messages) {
+        messages.groupBy { it.conversationId }.map { (id, items) ->
+            val sorted = items.sortedBy { it.timestamp }
+            val firstUser = sorted.firstOrNull { it.fromUser }
+                ?.let { MarkdownPlainText.toPlainText(it.text).replace('\n', ' ') }
+            val fallbackDetail = sorted.firstOrNull { it.detail.isNotBlank() }?.detail
+            val last = sorted.lastOrNull()
+            ConversationSummary(
+                id = id,
+                title = firstUser?.takeIf { it.isNotBlank() }?.take(40)
+                    ?: fallbackDetail?.take(40)
+                    ?: "Dot 对话",
+                preview = last?.let { MarkdownPlainText.toPlainText(it.text) }?.take(80).orEmpty(),
+                updatedAt = last?.timestamp.orEmpty(),
+                count = sorted.size,
+            )
+        }.sortedByDescending { it.updatedAt }
     }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 10.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "历史记录",
@@ -343,7 +547,7 @@ private fun HistoryTab(runtime: DotRuntime) {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "保存在本机 · ${messages.size} 条",
+                    "保存在本机 · ${conversations.size} 个对话",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -353,7 +557,7 @@ private fun HistoryTab(runtime: DotRuntime) {
                 onClick = { runtime.state.clearHistory() },
             ) { Text("清空") }
         }
-        if (messages.isEmpty()) {
+        if (conversations.isEmpty()) {
             EmptyState(
                 title = "还没有历史记录",
                 detail = "对话和主动简报会自动保存在这里。",
@@ -364,21 +568,65 @@ private fun HistoryTab(runtime: DotRuntime) {
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                groups.forEach { (date, items) ->
-                    item {
-                        Text(
-                            date,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
-                        )
+                items(conversations, key = { it.id }) { conversation ->
+                    Surface(
+                        onClick = { onOpenConversation(conversation.id) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    conversation.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                )
+                                if (conversation.id == activeId) {
+                                    Text(
+                                        "当前",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            if (conversation.preview.isNotBlank()) {
+                                Text(
+                                    conversation.preview,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                )
+                            }
+                            Text(
+                                "${conversation.updatedAt.take(16).replace('T', ' ')} · ${conversation.count} 条",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    items(items) { message -> MessageBubble(message) }
                 }
             }
         }
     }
 }
+
+private data class ConversationSummary(
+    val id: String,
+    val title: String,
+    val preview: String,
+    val updatedAt: String,
+    val count: Int,
+)
 
 @Composable
 private fun SettingsTab(runtime: DotRuntime, permissionVersion: Int) {
@@ -817,6 +1065,15 @@ private fun MarkdownMessage(text: String) {
         update = { view -> view.setMarkdown(text) },
     )
 }
+
+@Composable
+private fun navigationColors() = NavigationBarItemDefaults.colors(
+    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+)
 
 private fun LinkState.asChinese(): String = when (this) {
     LinkState.DISCONNECTED -> "未连接"

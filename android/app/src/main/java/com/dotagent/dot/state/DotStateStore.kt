@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import java.time.Instant
+import java.util.UUID
 
 enum class DotVisualState { IDLE, BUSY, ATTENTION }
 
@@ -20,6 +21,7 @@ data class ChatMessage(
     val fromUser: Boolean,
     val timestamp: String = Instant.now().toString(),
     val detail: String = "",
+    val conversationId: String = "",
 )
 
 data class LogEntry(
@@ -37,8 +39,21 @@ data class ApprovalUiState(
 )
 
 class DotStateStore(private val history: HistoryStore? = null) {
-    private val _messages = MutableStateFlow(history?.load() ?: emptyList())
+    private val initialMessages = history?.load()
+        ?.map { if (it.conversationId.isBlank()) it.copy(conversationId = "legacy") else it }
+        ?: emptyList()
+    private val _messages = MutableStateFlow(initialMessages)
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
+
+    private val _activeConversationId = MutableStateFlow(
+        history?.activeConversationId?.takeIf { it.isNotBlank() }
+            ?: initialMessages.lastOrNull()?.conversationId
+            ?: newConversationId(),
+    )
+    val activeConversationId: StateFlow<String> = _activeConversationId.asStateFlow()
+
+    private val _chatStart = MutableStateFlow(history?.chatStart ?: 0)
+    val chatStart: StateFlow<Int> = _chatStart.asStateFlow()
 
     private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
     val logs: StateFlow<List<LogEntry>> = _logs.asStateFlow()
@@ -64,15 +79,33 @@ class DotStateStore(private val history: HistoryStore? = null) {
     val approval: StateFlow<ApprovalUiState?> = _approval.asStateFlow()
 
     fun addMessage(message: ChatMessage) {
+        val stamped = message.copy(
+            conversationId = message.conversationId.ifBlank { _activeConversationId.value },
+        )
         _messages.update { current ->
-            if (current.any { it.id == message.id }) current else (current + message).takeLast(300)
+            if (current.any { it.id == stamped.id }) current else (current + stamped).takeLast(300)
         }
         history?.save(_messages.value)
     }
 
+    fun startNewChat() {
+        _activeConversationId.value = newConversationId()
+        history?.activeConversationId = _activeConversationId.value
+    }
+
+    fun selectConversation(conversationId: String) {
+        if (_messages.value.any { it.conversationId == conversationId }) {
+            _activeConversationId.value = conversationId
+            history?.activeConversationId = conversationId
+        }
+    }
+
     fun clearHistory() {
         _messages.value = emptyList()
+        _activeConversationId.value = newConversationId()
+        _chatStart.value = 0
         history?.clear()
+        history?.activeConversationId = _activeConversationId.value
     }
 
     fun addLog(message: String) {
@@ -175,3 +208,6 @@ class DotStateStore(private val history: HistoryStore? = null) {
         val BUSY_STATES = setOf("thinking", "acting", "waiting_approval")
     }
 }
+
+private fun newConversationId(): String =
+    "conv-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
