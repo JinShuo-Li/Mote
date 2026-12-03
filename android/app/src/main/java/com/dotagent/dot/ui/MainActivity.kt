@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.dotagent.dot.data.ServerPresets
 import com.dotagent.dot.dotRuntime
 import com.dotagent.dot.network.LinkState
+import com.dotagent.dot.service.DotForegroundService
 import com.dotagent.dot.ui.theme.DotTheme
 
 class MainActivity : ComponentActivity() {
@@ -52,7 +53,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MainScreen() {
-    val runtime = androidx.compose.ui.platform.LocalContext.current.dotRuntime
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val runtime = context.dotRuntime
     val config by runtime.settings.config.collectAsState()
     val connection by runtime.client.status.collectAsState()
     val messages by runtime.state.messages.collectAsState()
@@ -124,6 +126,9 @@ private fun MainScreen() {
                         }
                     }) { Text("保存并连接") }
                     OutlinedButton(onClick = { runtime.disconnect() }) { Text("断开") }
+                }
+                Button(onClick = { DotForegroundService.start(context) }) {
+                    Text("启动前台服务与悬浮球")
                 }
                 Text(
                     "状态：${connection.state.asChinese()} · ${connection.detail}",

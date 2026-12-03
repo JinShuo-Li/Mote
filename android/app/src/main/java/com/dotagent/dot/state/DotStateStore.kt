@@ -39,6 +39,9 @@ class DotStateStore {
     private val _latestPush = MutableStateFlow<ProactivePushData?>(null)
     val latestPush: StateFlow<ProactivePushData?> = _latestPush.asStateFlow()
 
+    private val _voiceDraft = MutableStateFlow("")
+    val voiceDraft: StateFlow<String> = _voiceDraft.asStateFlow()
+
     fun addMessage(message: ChatMessage) {
         _messages.update { current ->
             if (current.any { it.id == message.id }) current else (current + message).takeLast(100)
@@ -65,5 +68,13 @@ class DotStateStore {
 
     fun markPushRead() {
         if (_agentStatus.value.state == "idle") _visualState.value = DotVisualState.IDLE
+    }
+
+    fun setVoiceDraft(text: String) {
+        _voiceDraft.value = text
+    }
+
+    fun clearVoiceDraft() {
+        _voiceDraft.value = ""
     }
 }

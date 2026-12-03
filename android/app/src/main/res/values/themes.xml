@@ -7,4 +7,11 @@
         <item name="android:statusBarColor">#F7F5EF</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
+    <style name="Theme.Dot.Transparent" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorAccent">#386665</item>
+    </style>
 </resources>

@@ -1,0 +1,95 @@
+package com.dotagent.dot.service
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.dotagent.dot.DotRuntime
+import com.dotagent.dot.dotRuntime
+import com.dotagent.dot.network.LinkState
+import com.dotagent.dot.network.protocol.DotEvent
+import com.dotagent.dot.overlay.DotOverlayManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+
+class DotForegroundService : Service() {
+    private lateinit var runtime: DotRuntime
+    private lateinit var notifications: DotNotificationManager
+    private lateinit var overlay: DotOverlayManager
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onCreate() {
+        super.onCreate()
+        runtime = dotRuntime
+        notifications = DotNotificationManager(this)
+        notifications.createChannels()
+        overlay = DotOverlayManager(this, runtime)
+        serviceScope.launch {
+            runtime.client.status.collect { status ->
+                notifications.updateForeground(status.detail)
+            }
+        }
+        serviceScope.launch {
+            runtime.client.events.collect { event ->
+                if (event is DotEvent.ProactivePush) {
+                    if (!notifications.showProactivePush(event.data)) {
+                        runtime.state.addLog("通知权限未开启；简报已保留在对话与悬浮球提醒中")
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        notifications.createChannels()
+        ServiceCompat.startForeground(
+            this,
+            DotNotificationManager.SERVICE_NOTIFICATION_ID,
+            notifications.foregroundNotification(),
+            if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
+        )
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val linkState = runtime.client.status.value.state
+        if (linkState == LinkState.DISCONNECTED || linkState == LinkState.ERROR) runtime.connect()
+        if (intent?.action == ACTION_SHOW_OVERLAY || intent?.action == ACTION_START || intent == null) {
+            if (Settings.canDrawOverlays(this)) {
+                overlay.showDot()
+            } else {
+                runtime.state.addLog("悬浮窗权限未开启；前台服务已运行，但无法显示悬浮球")
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        overlay.destroy()
+        runtime.client.disconnect()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_START = "com.dotagent.dot.action.START"
+        const val ACTION_SHOW_OVERLAY = "com.dotagent.dot.action.SHOW_OVERLAY"
+        const val ACTION_STOP = "com.dotagent.dot.action.STOP"
+
+        fun start(context: Context, action: String = ACTION_START) {
+            val intent = Intent(context, DotForegroundService::class.java).setAction(action)
+            ContextCompat.startForegroundService(context, intent)
+        }
+    }
+}

@@ -47,6 +47,7 @@ class DotRuntime(context: Context) {
             return false
         }
         state.addMessage(ChatMessage(id = messageId, text = text.trim(), fromUser = true))
+        state.clearVoiceDraft()
         return true
     }
 
