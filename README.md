@@ -37,6 +37,7 @@ See [`backend/README.md`](backend/README.md) for the full policy.
 ## What works today
 
 - **Markdown + LaTeX rendering** — headings, emphasis, lists, quotes, tables, code blocks, links, `$...$` and `$$...$$` math; notifications fall back to plain text.
+- **Product-style Android shell** — bottom navigation for Chat / History / Settings, local persistent transcript (up to 300 messages) with date grouping and clear action.
 - **Docked Dot** — idle state is a slim vertical 12 dp edge tab; a new reply or briefing morphs it into the full circular Dot, turns it red and pulses, then returns to the tab. While executing a UI action, a soft amber glow surrounds the screen edge and each tap/swipe leaves a fading pale-yellow light mark.
 - **Screen-aware actions (gated)** — when explicitly enabled on both server and phone, the agent receives a compact UI node tree (text, description, class, clickable/editable/enabled, bounds, center `x/y`) and prefers `tap_node(node_id)` over guessed coordinates. Tools: `tap_node`, `tap`, `swipe`, `input_text`, `back`, `home`, `open_app`. Defaults are off; password fields and sensitive windows are redacted.
 - **Backend-only web tools** — `web_search` against a self-hosted SearXNG and `web_fetch` through a Pi-side HTTP client with optional `DOT_WEB_PROXY`; the phone never fetches pages and has no proxy settings.
