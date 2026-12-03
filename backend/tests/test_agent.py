@@ -191,6 +191,28 @@ async def test_denied_action_is_not_executed(env):
     assert replies[0]["text"] == "已取消。"
 
 
+async def test_duplicate_sensitive_action_is_skipped(env):
+    runtime, llm, _, _ = env
+    llm.responses.extend(
+        [
+            _tool("tap", {"x": 975, "y": 2250, "target_text": "发送"}),
+            _tool("tap", {"x": 975, "y": 2250, "target_text": "发送"}),
+            _reply("已发送。"),
+        ]
+    )
+    state = DeviceState(device_id="dev", screen=_screen())
+    connection = FakeConnection(state, approve=True)
+
+    await runtime.handle_user_message(
+        connection, UserMessageData(text="给张三发消息", client_msg_id="c-dup")
+    )
+
+    assert len(connection.approvals) == 1
+    assert len(connection.actions) == 1
+    replies = [data for kind, data in connection.events if kind == "agent_reply"]
+    assert replies[0]["text"] == "已发送。"
+
+
 async def test_remember_tool(env):
     runtime, llm, memory, _ = env
     llm.responses.extend(

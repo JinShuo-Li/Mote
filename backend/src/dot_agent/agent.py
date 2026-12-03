@@ -310,6 +310,8 @@ class AgentRuntime:
         actions_used = 0
         final_text: str | None = None
         last_content = ""
+        state.last_action_signature = None
+        state.input_text_signatures.clear()
 
         for _step in range(self.max_steps):
             completion = await self.llm.complete(
@@ -372,8 +374,31 @@ class AgentRuntime:
                 break
 
         if final_text is None:
-            final_text = last_content or "我暂时没能完成这个操作，请换一种说法，或先打开相关应用。"
             reason = "max_steps"
+            final_text = last_content
+            try:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "[系统] 已达到本次操作步数上限。请不要调用任何工具，"
+                            "直接用一句话总结当前进度，并告诉用户下一步需要做什么。"
+                        ),
+                    }
+                )
+                completion = await self.llm.complete(
+                    choice=choice,
+                    messages=messages,
+                    tools=None,
+                    session_id=state.session_id,
+                    max_tokens=400,
+                )
+                if completion.choices:
+                    final_text = (completion.choices[0].message.content or "").strip()
+            except LLMError:
+                logger.warning("final summary call failed", exc_info=True)
+            if not final_text:
+                final_text = "我暂时没能完成这个操作，请换一种说法，或先打开相关应用。"
         else:
             reason = "stop"
 
@@ -488,6 +513,20 @@ class AgentRuntime:
         except Exception as exc:
             return {"error": f"动作参数非法：{exc}"}
 
+        signature = (
+            f"{action.type}:{json.dumps(action.to_wire(), sort_keys=True, ensure_ascii=False)}"
+        )
+        if state.last_action_signature == signature:
+            return {
+                "status": "skipped",
+                "note": "相同动作刚刚成功执行，已跳过。请检查最新屏幕，若任务完成请调用 reply。",
+            }
+        if action.type == "input_text" and signature in state.input_text_signatures:
+            return {
+                "status": "skipped",
+                "note": "相同文本已经输入过，已跳过。请检查最新屏幕，若任务完成请调用 reply。",
+            }
+
         if action.type in ("tap", "swipe", "input_text") and state.screen is None:
             return {"error": "当前没有屏幕信息，请让用户先打开相关页面并等待 ui_tree 上报"}
         if state.screen is not None and action.type in ("tap", "swipe"):
@@ -533,12 +572,20 @@ class AgentRuntime:
             raise
 
         if result.status == "ok":
+            state.last_action_signature = signature
+            if action.type == "input_text":
+                state.input_text_signatures.add(signature)
             await self._record_habit(state)
         payload: dict[str, Any] = {
             "status": result.status,
             "error": result.error,
             "screen_changed": result.screen_changed,
         }
+        if result.status == "ok":
+            payload["note"] = (
+                "动作已执行成功。请根据最新屏幕判断任务是否完成；"
+                "若完成，立即调用 reply，不要重复已成功的动作。"
+            )
         if state.screen is not None:
             payload["screen"] = _screen_summary(state.screen)
         return payload

@@ -51,6 +51,8 @@ class DeviceState:
     last_ack_seq: int = 0
     screen: ScreenContext | None = None
     connection: Connection | None = None
+    last_action_signature: str | None = None
+    input_text_signatures: set[str] = field(default_factory=set)
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     agent_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     session_id: str = field(default_factory=lambda: new_message_id("sess"))
