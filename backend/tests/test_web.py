@@ -49,6 +49,42 @@ def test_search_parses_searxng_results() -> None:
     asyncio.run(scenario())
 
 
+def test_search_falls_back_to_bing_rss() -> None:
+    async def scenario() -> None:
+        rss = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            "<rss><channel><item>"
+            "<title>杭州天气</title>"
+            "<link>https://example.com/weather</link>"
+            "<description>今天晴，25 度</description>"
+            "</item></channel></rss>"
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "127.0.0.1":
+                return httpx.Response(200, json={"results": []})
+            assert request.url.host == "cn.bing.com"
+            assert request.url.params["format"] == "rss"
+            return httpx.Response(
+                200,
+                text=rss,
+                headers={"content-type": "application/rss+xml"},
+            )
+
+        service = WebService(make_settings(), transport=httpx.MockTransport(handler))
+        result = await service.search("杭州天气", device_id="d1", turn_id="t1")
+        assert result["provider"] == "bing_rss"
+        assert result["results"][0]["url"] == "https://example.com/weather"
+        assert "25" in result["results"][0]["snippet"]
+
+        # The fallback result must be usable by web_fetch in the same turn.
+        assert service._is_allowed("d1", "t1", "https://example.com/weather")
+
+    import asyncio
+
+    asyncio.run(scenario())
+
+
 def test_fetch_extracts_html_text() -> None:
     async def scenario() -> None:
         def handler(request: httpx.Request) -> httpx.Response:

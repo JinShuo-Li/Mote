@@ -56,8 +56,13 @@ class Settings(BaseSettings):
     # Read-only web tools. SearXNG is expected to be self-hosted; the proxy is
     # configured here on the Pi and never on the Android client.
     web_enabled: bool = False
-    search_provider: Literal["none", "searxng"] = "searxng"
+    search_provider: Literal["none", "searxng", "bing_rss"] = "searxng"
+    # When SearXNG is unreachable or returns nothing (engine drift, captcha),
+    # fall back to Bing's public RSS endpoint. It needs no key and is a single
+    # fixed host, so it does not widen the SSRF surface.
+    search_fallback: Literal["none", "bing_rss"] = "bing_rss"
     search_base_url: str = "http://127.0.0.1:8888"
+    bing_base_url: str = "https://cn.bing.com"
     web_proxy: str = ""
     web_timeout_s: float = 12.0
     web_max_bytes: int = Field(default=1_048_576, ge=1024, le=16_777_216)

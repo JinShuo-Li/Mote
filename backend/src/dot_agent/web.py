@@ -13,6 +13,7 @@ import logging
 import re
 import socket
 import time
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -187,14 +188,14 @@ class WebService:
         exact, hosts = current[1], current[2]
         return _normalize_url(url) in exact or _url_host(url) in hosts
 
-    def _client(self) -> httpx.AsyncClient:
+    def _client(self, *, follow_redirects: bool = False) -> httpx.AsyncClient:
         kwargs: dict[str, Any] = {
             "timeout": httpx.Timeout(self.settings.web_timeout_s),
             "headers": {
                 "User-Agent": USER_AGENT,
                 "Accept": "text/html,application/xhtml+xml,text/plain,application/json;q=0.8",
             },
-            "follow_redirects": False,
+            "follow_redirects": follow_redirects,
         }
         if self._transport is not None:
             kwargs["transport"] = self._transport
@@ -224,8 +225,8 @@ class WebService:
     ) -> dict[str, Any]:
         if not self.settings.web_enabled:
             raise WebError("联网搜索未启用")
-        if self.settings.search_provider != "searxng":
-            raise WebError("当前只支持自建 SearXNG 搜索")
+        if self.settings.search_provider == "none":
+            raise WebError("搜索未启用")
         clean_query = " ".join(query.split())[:300]
         if not clean_query:
             raise WebError("搜索关键词不能为空")
@@ -236,8 +237,45 @@ class WebService:
         if cached is not None:
             return cached
 
+        results: list[dict[str, str]] = []
+        provider_used = ""
+        last_error: WebError | None = None
+
+        if self.settings.search_provider == "searxng":
+            try:
+                results = await self._searxng_search(clean_query, limit)
+                provider_used = "searxng"
+            except WebError as exc:
+                last_error = exc
+                logger.warning("searxng search failed: %s", exc)
+
+        if not results and (
+            self.settings.search_provider == "bing_rss"
+            or self.settings.search_fallback == "bing_rss"
+        ):
+            try:
+                results = await self._bing_rss_search(clean_query, limit)
+                provider_used = "bing_rss"
+            except WebError as exc:
+                last_error = exc
+                logger.warning("bing rss fallback failed: %s", exc)
+
+        if not results and last_error is not None:
+            raise last_error
+
+        self._remember_urls(device_id, turn_id, [item["url"] for item in results])
+        result = {
+            "query": clean_query,
+            "provider": provider_used or "none",
+            "results": results,
+            "cached": False,
+        }
+        self._store(cache_key, result)
+        return result
+
+    async def _searxng_search(self, query: str, limit: int) -> list[dict[str, str]]:
         params = {
-            "q": clean_query,
+            "q": query,
             "format": "json",
             "language": "zh-CN",
             "safesearch": "1",
@@ -271,16 +309,41 @@ class WebService:
             )
             if len(results) >= limit:
                 break
+        return results
 
-        self._remember_urls(device_id, turn_id, [item["url"] for item in results])
-        result = {
-            "query": clean_query,
-            "provider": "searxng",
-            "results": results,
-            "cached": False,
-        }
-        self._store(cache_key, result)
-        return result
+    async def _bing_rss_search(self, query: str, limit: int) -> list[dict[str, str]]:
+        endpoint = self.settings.bing_base_url.strip().rstrip("/") + "/search"
+        parsed = urlparse(endpoint)
+        if parsed.scheme != "https" or not parsed.hostname:
+            raise WebError("Bing RSS 地址无效")
+        params = {"q": query, "format": "rss", "count": str(limit)}
+        try:
+            async with self._client(follow_redirects=True) as client:
+                response = await client.get(endpoint, params=params)
+        except httpx.HTTPError as exc:
+            raise WebError("Bing 搜索暂时不可用") from exc
+        if response.status_code != 200:
+            raise WebError(f"Bing 搜索返回 HTTP {response.status_code}")
+        try:
+            root = ET.fromstring(response.text)
+        except ET.ParseError as exc:
+            raise WebError("Bing 搜索返回了无法解析的内容") from exc
+
+        results: list[dict[str, str]] = []
+        for item in root.iter("item"):
+            link = (item.findtext("link") or "").strip()
+            if not link:
+                continue
+            results.append(
+                {
+                    "title": _strip_html(item.findtext("title") or "")[:200],
+                    "url": link[:2000],
+                    "snippet": _strip_html(item.findtext("description") or "")[:300],
+                },
+            )
+            if len(results) >= limit:
+                break
+        return results
 
     # --------------------------------------------------------------------- fetch
     async def fetch(
