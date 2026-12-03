@@ -507,6 +507,7 @@ class DotOverlayManager(
             })
             return
         }
+        var lastBlock: View? = null
         messages.takeLast(30).forEach { message ->
             val block = LinearLayout(service).apply {
                 orientation = LinearLayout.VERTICAL
@@ -530,8 +531,14 @@ class DotOverlayManager(
                 setPadding(0, 2.dp(), 0, 0)
             })
             container.addView(block)
+            lastBlock = block
         }
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        // Show the beginning of the latest reply rather than its bottom: long
+        // Markdown answers should start with the heading, not the tail.
+        scroll.post {
+            val target = lastBlock ?: return@post
+            scroll.scrollTo(0, target.top)
+        }
     }
 
     private fun panelButton(label: String): Button = Button(service).apply {
