@@ -43,7 +43,7 @@ See [`backend/README.md`](backend/README.md) for the full policy.
 - **Quiet hours & snooze** — configurable silent window (supports crossing midnight) plus “open” and “remind me in an hour” notification actions.
 - **Docked Dot** — idle state is a slim vertical 12 dp edge tab; a new reply or briefing morphs it into the full circular Dot, turns it red and pulses, then returns to the tab. While executing a UI action, a soft amber glow surrounds the screen edge and each tap/swipe leaves a fading pale-yellow light mark.
 - **Screen-aware actions (gated)** — when explicitly enabled on both server and phone, the agent receives a compact UI node tree (text, description, class, clickable/editable/enabled, bounds, center `x/y`) and prefers `tap_node(node_id)` over guessed coordinates. Tools: `tap_node`, `tap`, `swipe`, `input_text`, `back`, `home`, `open_app`. Defaults are off; password fields and sensitive windows are redacted.
-- **Backend-only web tools** — `web_search` against a self-hosted SearXNG and `web_fetch` through a Pi-side HTTP client with optional `DOT_WEB_PROXY`; the phone never fetches pages and has no proxy settings.
+- **Backend-only web tools** — `web_search` against a self-hosted SearXNG, with an automatic Bing RSS fallback when SearXNG is down or its engines return nothing; `web_fetch` goes through a Pi-side HTTP client with optional `DOT_WEB_PROXY`. The phone never fetches pages and has no proxy settings.
 - **Pi agent core** — the generic loop, tool calling, model catalog and event handling come from `@earendil-works/pi-agent-core` and `@earendil-works/pi-ai`; the Python shell starts it as a local child process and talks to it over localhost HTTP. Python remains the single source of truth for tool names and JSON schemas.
 - **Observability** — every turn records latency, steps, tool/action counts, tokens and outcome; the authenticated `/status` endpoint exposes rolling aggregates.
 - **Per-device tokens** — optional `DOT_DEVICE_TOKENS` binds each token to one device and revokes by deletion; the shared token remains available for a single-phone setup.
@@ -148,6 +148,8 @@ Copy `backend/.env.example` to `backend/.env`. The important values:
 | `DOT_ENABLE_MOBILE_UI_CONTROL` | Allow UI actions, default `false` |
 | `DOT_WEB_ENABLED` | Enable backend web tools, default `false` |
 | `DOT_SEARCH_BASE_URL` | Self-hosted SearXNG URL, default `http://127.0.0.1:8888` |
+| `DOT_SEARCH_FALLBACK` | `bing_rss` (default) or `none` when SearXNG returns nothing |
+| `DOT_BING_BASE_URL` | Bing RSS host, default `https://cn.bing.com` |
 | `DOT_WEB_PROXY` | Optional proxy used only by web tools |
 
 Secrets, local databases, virtualenvs and Android build output are ignored by `.gitignore`.

@@ -124,6 +124,8 @@ All app settings use the `DOT_` prefix; OpenCode/DeepSeek settings use their can
 | `DOT_WEB_ENABLED` | `false` | Enable backend-only `web_search` / `web_fetch` |
 | `DOT_SEARCH_PROVIDER` | `searxng` | Search adapter; currently self-hosted SearXNG |
 | `DOT_SEARCH_BASE_URL` | `http://127.0.0.1:8888` | Local SearXNG endpoint |
+| `DOT_SEARCH_FALLBACK` | `bing_rss` | Fallback when SearXNG returns nothing; `none` disables |
+| `DOT_BING_BASE_URL` | `https://cn.bing.com` | Bing RSS host used by the fallback |
 | `DOT_WEB_PROXY` | empty | Optional proxy used only by web tools |
 | `DOT_WEB_TIMEOUT_S` | `12` | Search/fetch timeout |
 | `DOT_WEB_MAX_BYTES` | `1048576` | Max download size |

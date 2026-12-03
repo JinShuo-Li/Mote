@@ -87,8 +87,11 @@
 - [x] Android：网络恢复立即重连；免打扰时段与“1 小时后提醒”通知操作
 - [x] Android：MainActivity 拆分；R8 + 资源压缩 + 可选签名配置
 - [x] systemd 加固：`ProtectSystem=strict`、只写 `data/`
-- [x] 测试与构建：后端 86 项、Node 3 项、Android 30 项；`assembleDebug` 与 `assembleRelease` 通过
-- [ ] 将本轮部署到 Pi 并在真机验收
+- [x] 测试与构建：后端 88 项、Node 3 项、Android 30 项；`assembleDebug` 与 `assembleRelease` 通过
+- [x] 旧库 `conversation_id` 迁移回归测试（部署时实际发现并修复）
+- [x] `web_search` 在 SearXNG 无结果时回退 Bing RSS，并验证可用
+- [x] 部署到 Pi：握手、迁移、systemd 加固、真实一轮 Agent 均验证通过
+- [ ] 真机验收（无障碍、后台、锁屏、网络切换）
 - [ ] token 级流式回复（需协议升级）
 
 ## 实际提交

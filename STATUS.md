@@ -5,7 +5,7 @@
 
 ## 1. 当前里程碑
 
-**第一版安全闭环已部署。本轮完成对话上下文隔离与历史回填、事件驱动的屏幕等待、设备级令牌、Keystore 加密、可观测性、免打扰与发布构建加固。上述改动已在本机完成构建与测试，尚未部署到 Raspberry Pi，也未在真机验收。**
+**第一版安全闭环已部署。本轮完成对话上下文隔离与历史回填、事件驱动的屏幕等待、设备级令牌、Keystore 加密、可观测性、免打扰与发布构建加固，并已部署到 Raspberry Pi（`engine=pi`，systemd 加固生效）。部署过程中发现并修复了旧数据库缺少 `conversation_id` 列的迁移缺陷；真机长期稳定性验收仍未完成。**
 
 当前链路为：
 
@@ -40,7 +40,7 @@ Android 悬浮球 / 主界面
 - Pi Agent Engine、双模型路由、SQLite/FTS5 记忆、APScheduler 定时任务和主动简报。
 - **推理模型故障降级**：推理模型可重试失败时自动改用 fast 模型，避免整轮直接失败。
 - 定时任务默认只读，审批默认 60 秒超时并按拒绝处理；简报写入固定 `briefings` 对话。
-- 后端联网工具：`web_search`（自建 SearXNG）与 `web_fetch`；两者只在树莓派执行，Android 不直接访问互联网。
+- 后端联网工具：`web_search`（自建 SearXNG，失败或无结果时自动回退 Bing RSS）与 `web_fetch`；两者只在树莓派执行，Android 不直接访问互联网。
 - 搜索/抓取支持服务器侧 `DOT_WEB_PROXY`，代理只作用于 web 工具，不影响 DeepSeek 或 WebSocket。
 - SSRF 防护：拒绝回环、内网、链路本地、云元数据和 Tailscale `100.64.0.0/10`；重定向逐跳校验；只允许本轮用户消息或搜索结果中的 URL。
 - 屏幕感知：服务端 `DOT_SCREEN_CONTEXT_ENABLED` + 客户端开关双门控；密码框文本清空并标记 `password`，敏感窗口上报 `secure_window=true` 且无节点。
@@ -100,9 +100,15 @@ APK 的 `uses-permission` 仍只有以下六项：
 
 ## 3. 已完成验证
 
-- 后端：**86 项测试通过**，`ruff check` 通过。
+- 后端：**88 项测试通过**，`ruff check` 与 `ruff format --check` 通过。
 - Pi 引擎：`npm run check` 通过，3 项 Node 测试通过（工具清单构建、`reply` 终止、策略防御）。
 - Android：**30 项 JVM 测试通过**；`assembleDebug` 与 `assembleRelease`（R8 + 资源压缩）均成功。
+- **2026-12-03 实际部署验证（Pi）**：
+  - 旧库自动迁移成功：`conversations.conversation_id` 已添加，原有 51 条消息归入 `default`；`conversation_summaries`、`turn_metrics` 建表成功。
+  - systemd 加固生效：`ProtectSystem=strict`、`ProtectHome=read-only`、`ReadWritePaths=.../data`、`RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`。
+  - 真实 WebSocket：Bearer 头握手、`conversation_id`、`ping/pong`、`server_hello` 正常；`/status` 返回 `engine=pi`、`pi_engine_ready=true`、模型与风险开关正确。
+  - 真实一轮 Agent：Node/Pi 引擎收到 Python 下发的工具清单，通过桥接执行 `web_search`/`web_fetch`，客户端收到 `agent_status` 的阶段进度（“正在搜索网页”“正在读取网页”）和最终回复。
+  - 部署中发现 SearXNG 的 sogou 引擎因版本不兼容崩溃、360 返回空；已加入 Bing RSS 回退并验证可直接返回中文结果。
 - 新增后端测试覆盖：对话隔离与摘要、指标聚合、历史接口鉴权与按对话过滤、令牌绑定设备、URL 查询令牌被拒绝、资金类应用确认/金额规则、坐标包含匹配。
 - 新增 Android 测试覆盖：`conversation_id` 序列化与缺省值、跨午夜免打扰判断。
 - 审批边界测试覆盖到期前 1ms、到期时刻、非法时间戳和轮次不匹配。
@@ -124,16 +130,18 @@ APK 的 `uses-permission` 仍只有以下六项：
 
 ## 4. 当前部署状态
 
-- Raspberry Pi 5 **仍运行上一轮部署的代码**（2026-12-03 联调版本）；本轮改动（会话隔离、历史接口、设备令牌、指标、免打扰、R8 等）**尚未部署**。
-- Pi `.env` 已开启：`DOT_WEB_ENABLED=true`、`DOT_SEARCH_BASE_URL=http://127.0.0.1:8888`、`DOT_SCREEN_CONTEXT_ENABLED=true`、`DOT_ENABLE_MOBILE_UI_CONTROL=true`。
-- 部署本轮前需要：`npm run build`（Pi）、`uv sync`、重启 `do-agent.service`；新增可选变量见 `backend/.env.example`。建议首次部署后访问鉴权的 `/status` 确认 `engine` 与指标正常。
-- 自建 SearXNG 通过 Docker 运行在 `127.0.0.1:8888`，仅绑定回环地址；使用 360 搜索和搜狗引擎。
-- 部署时保留远端 `.env`；认证令牌不在仓库和文档中记录。
+- Raspberry Pi 5 **已部署本轮代码**（2026-12-03 21:14 CST），`do-agent.service` 为 `active`，`engine=pi`，`pi_engine_ready=true`。
+- 部署前单元文件与数据库已备份：`~/.config/systemd/user/do-agent.service.bak`、`~/dot_agent.db.bak`。
+- Pi `.env` 保持原样（未覆盖）：`DOT_WEB_ENABLED=true`、`DOT_SEARCH_BASE_URL=http://127.0.0.1:8888`、`DOT_SCREEN_CONTEXT_ENABLED=true`、`DOT_ENABLE_MOBILE_UI_CONTROL=true`、`DOT_AGENT_ENGINE=pi`。
+- 自建 SearXNG 通过 Docker 运行在 `127.0.0.1:8888`，仅绑定回环地址。当前 sogou 引擎因 SearXNG 版本不兼容崩溃、360 返回空，搜索自动走 Bing RSS 回退；若要恢复 SearXNG，需要升级镜像或修复引擎配置。
+- `DOT_HISTORY_RETENTION_DAYS` 未设置（默认 0，永久保留）。
+- 认证令牌不在仓库和文档中记录；部署验证只读取必要字段。
 - `dot_phone` AVD 用于开发验收，已安装 Debug APK；不用时可关闭，不影响 Pi 服务。
 
 ## 5. 已知限制
 
-- 本轮改动尚未在 Pi 和真实 Android 设备上验收；P0 仍缺长期后台存活、锁屏、网络切换和长时间重连验证。
+- 本轮改动已在 Pi 部署并通过握手、迁移和一轮真实 Agent 验证；P0 仍缺真实 Android 设备的长期后台存活、锁屏、网络切换和长时间重连验证。
+- SearXNG 当前引擎不可用（sogou 版本不兼容、360 空结果），搜索依赖 Bing RSS 回退；Bing 的可达性同样取决于 Pi 的出网环境。
 - 无障碍服务是高权限特殊访问；不同厂商 ROM 可能限制后台或无障碍绑定，需要真机逐一确认。
 - instrumented test 受系统限制默认跳过，当前以 AVD 手动验收为主。
 - 密码框文本已清空，但无障碍树仍可能暴露控件存在性；敏感应用 denylist 需要按用户实际使用继续补充。
@@ -145,15 +153,15 @@ APK 的 `uses-permission` 仍只有以下六项：
 - 历史记录会同时保存在本机与服务端；`DOT_HISTORY_RETENTION_DAYS` 默认 0（永久保留），需要用户主动配置。
 - 屏幕内操作已优先使用 fast 模型，但端到端延迟仍受模型 API、网络和每一步动作回传影响，尚未做到“即时”。
 - 语音功能依赖设备上可用的系统识别服务及宿主机麦克风转发；Google APIs 镜像不保证所有识别能力均可用。
-- 联网搜索质量与可达性取决于自建 SearXNG 和 Pi 的出网环境；当前仅启用 360 搜索/搜狗。
+- 联网搜索质量与可达性取决于自建 SearXNG / Bing RSS 和 Pi 的出网环境；当前 SearXNG 引擎不可用，实际依赖 Bing RSS。
 - 网页抓取不执行 JavaScript，复杂前端页面可能只能提取到少量正文。
 - Android 悬浮窗拖拽、通知、语音及审批仍以人工验收为主，自动化 UI 测试矩阵不完整。
 - 从 Windows 工作区经 WSL 执行 Bash 部署脚本时，需要确保脚本使用 LF 行尾。
 
 ## 6. 后续候选工作
 
-1. 将本轮代码部署到 Pi，并用鉴权 `/status` 观察延迟、成功率和 token 用量。
-2. 在真实 Android 手机上验证无障碍绑定、屏幕采集、`tap_node`、输入、滚动、审批、免打扰与后台存活。
+1. 在真实 Android 手机上完成无障碍、屏幕采集、点按/输入/滚动、审批、免打扰和后台存活验收。
+2. 升级 SearXNG 镜像或修复 sogou/360 引擎，恢复自建搜索；保留 Bing RSS 作为回退。
 3. 如需 token 级流式回复，先升级 `protocol/schema.md`，加入带 `message_id`/`seq` 的 `agent_reply_delta` 并实现幂等处理。
 4. 为 SearXNG 增加健康检查/自动重启和引擎可用性告警。
 5. 完善 instrumented test：用 debug 广播/文件桥接绕过 instrumentation 的无障碍绑定限制，建立可重复的 AVD 验收脚本。
