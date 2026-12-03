@@ -24,6 +24,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.dotagent.dot.DotRuntime
+import com.dotagent.dot.markdown.MarkdownTextView
 import com.dotagent.dot.network.LinkState
 import com.dotagent.dot.state.ChatMessage
 import com.dotagent.dot.state.DotVisualState
@@ -370,17 +371,28 @@ class DotOverlayManager(
             return
         }
         messages.takeLast(30).forEach { message ->
-            container.addView(TextView(service).apply {
+            val block = LinearLayout(service).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 8.dp(), 0, 8.dp())
+            }
+            block.addView(TextView(service).apply {
                 text = buildString {
                     append(if (message.fromUser) "你" else "Dot")
                     if (message.detail.isNotBlank()) append(" · ${message.detail}")
-                    append("\n")
-                    append(message.text)
                 }
-                textSize = 14f
-                setTextColor(if (message.fromUser) Color.rgb(56, 102, 101) else Color.rgb(36, 51, 49))
-                setPadding(0, 8.dp(), 0, 8.dp())
+                textSize = 12f
+                setTextColor(Color.rgb(73, 87, 83))
             })
+            block.addView(MarkdownTextView(service).apply {
+                if (message.fromUser) {
+                    text = message.text
+                    setTextColor(Color.rgb(56, 102, 101))
+                } else {
+                    setMarkdown(message.text)
+                }
+                setPadding(0, 2.dp(), 0, 0)
+            })
+            container.addView(block)
         }
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }

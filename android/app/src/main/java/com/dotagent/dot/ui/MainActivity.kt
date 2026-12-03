@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.dotagent.dot.data.ServerPresets
 import com.dotagent.dot.dotRuntime
+import com.dotagent.dot.markdown.MarkdownTextView
 import com.dotagent.dot.network.LinkState
 import com.dotagent.dot.service.DotForegroundService
 import com.dotagent.dot.service.DotNotificationManager
@@ -288,7 +290,7 @@ private fun MainScreen(permissionVersion: Int) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(push.title.ifBlank { "Dot 主动简报" }, style = MaterialTheme.typography.titleMedium)
-                    Text(push.text)
+                    MarkdownMessage(push.text)
                     Text("类型：${push.kind} · message_id：${push.messageId}", style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -339,7 +341,11 @@ private fun MainScreen(permissionVersion: Int) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(if (message.fromUser) "你" else "Dot", fontWeight = FontWeight.Bold)
-                    Text(message.text)
+                    if (message.fromUser) {
+                        Text(message.text)
+                    } else {
+                        MarkdownMessage(message.text)
+                    }
                     if (message.detail.isNotBlank()) {
                         Text(message.detail, style = MaterialTheme.typography.bodySmall)
                     }
@@ -359,6 +365,15 @@ private fun MainScreen(permissionVersion: Int) {
         }
         Spacer(modifier = Modifier.height(24.dp))
     }
+}
+
+@Composable
+private fun MarkdownMessage(text: String) {
+    AndroidView(
+        modifier = Modifier.fillMaxWidth(),
+        factory = { context -> MarkdownTextView(context) },
+        update = { view -> view.setMarkdown(text) },
+    )
 }
 
 private fun LinkState.asChinese(): String = when (this) {

@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.dotagent.dot.R
+import com.dotagent.dot.markdown.MarkdownPlainText
 import com.dotagent.dot.network.protocol.ApprovalRequestData
 import com.dotagent.dot.network.protocol.ProactivePushData
 import com.dotagent.dot.state.ApprovalPolicy
@@ -71,11 +72,12 @@ class DotNotificationManager(private val context: Context) {
                 else -> "Dot 主动简报"
             }
         }
+        val plainText = MarkdownPlainText.toPlainText(push.text)
         val notification = NotificationCompat.Builder(context, PUSH_CHANNEL)
             .setSmallIcon(R.drawable.ic_dot)
             .setContentTitle(title)
-            .setContentText(push.text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(push.text).setSummaryText("来自 Dot 定时任务"))
+            .setContentText(plainText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(plainText).setSummaryText("来自 Dot 定时任务"))
             .setContentIntent(mainActivityPendingIntent(push.messageId))
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
