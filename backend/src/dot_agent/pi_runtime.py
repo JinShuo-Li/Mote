@@ -7,13 +7,34 @@ import logging
 from dot_agent.agent import AgentOrigin, AgentRuntime, TurnStats, _add_usage
 from dot_agent.config import Settings
 from dot_agent.connection import Connection, DeviceState
-from dot_agent.llm import AgentMode, LLMClient, LLMError, ModelChoice
+from dot_agent.llm import (
+    AgentMode,
+    LLMClient,
+    LLMError,
+    LLMNetworkError,
+    LLMTimeoutError,
+    ModelChoice,
+)
 from dot_agent.memory import MemoryStore, TaskRecord
 from dot_agent.pi_client import PiEngineClient, PiEngineError
 from dot_agent.protocol import UserMessageData, new_message_id
 from dot_agent.scheduler import TaskScheduler
 
 logger = logging.getLogger(__name__)
+
+_NETWORK_ERROR_HINTS = (
+    "connect timeout",
+    "und_err_connect_timeout",
+    "fetch failed",
+    "econnreset",
+    "etimedout",
+    "socket hang up",
+)
+
+
+def _is_network_error(message: str) -> bool:
+    lowered = message.lower()
+    return any(hint in lowered for hint in _NETWORK_ERROR_HINTS)
 
 
 class PiAgentRuntime(AgentRuntime):
@@ -85,7 +106,14 @@ class PiAgentRuntime(AgentRuntime):
         try:
             result = await self.pi.run(payload)
         except PiEngineError as exc:
-            raise LLMError(f"Pi engine unavailable: {exc}", retryable=True) from exc
+            detail = str(exc)
+            if _is_network_error(detail):
+                raise LLMNetworkError(f"无法连接模型服务：{detail}") from exc
+            # An empty httpx read timeout means the whole run exceeded the
+            # Python-side budget; that is a timeout, not a provider 5xx.
+            if detail.rstrip().endswith("Pi engine request failed:"):
+                raise LLMTimeoutError("Pi engine request timed out") from exc
+            raise LLMError(f"Pi engine unavailable: {detail}", retryable=True) from exc
 
         tool_calls = int(result.get("tool_calls") or 0)
         stats.tool_calls = tool_calls

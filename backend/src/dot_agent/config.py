@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     enable_mobile_ui_control: bool = False
     screen_context_enabled: bool = False
     approval_timeout_seconds: int = Field(default=60, ge=1, le=3600)
+    # Owner preference: UI automation should not stop for a human on every
+    # sensitive tap. The stop button remains available. Set to true to restore
+    # the original "high-risk actions always ask" policy.
+    action_approval_enabled: bool = False
     scheduler_read_only: bool = True
 
     # Read-only web tools. SearXNG is expected to be self-hosted; the proxy is
@@ -86,6 +90,10 @@ class Settings(BaseSettings):
     pi_engine_autostart: bool = True
     pi_engine_dir: Path = Path("pi_engine")
     pi_engine_node: str = "node"
+    # Extra NODE_OPTIONS for the Pi engine child process. On networks where the
+    # model host's IPv4 path is blackholed but IPv6 works, set
+    # ``--dns-result-order=ipv6first``.
+    pi_engine_node_options: str = ""
     pi_engine_token: str = ""
     pi_engine_startup_timeout_s: float = 30.0
     pi_engine_request_timeout_s: float = 150.0

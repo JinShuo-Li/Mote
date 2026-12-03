@@ -128,3 +128,34 @@ async def test_pi_runtime_maps_engine_failure(env):
 
     replies = [data for kind, data in connection.events if kind == "agent_reply"]
     assert replies[0]["text"] == "模型服务暂时不可用，请稍后重试。"
+
+
+async def test_pi_runtime_reports_network_timeout(env):
+    runtime, pi, _, _ = env
+    pi.error = PiEngineError(
+        "Pi engine error (HTTP 500): Pi agent error: Request timed out.: "
+        "Connect Timeout Error (UND_ERR_CONNECT_TIMEOUT)"
+    )
+    state = DeviceState(device_id="dev")
+    connection = FakeConnection(state)
+
+    await runtime.handle_user_message(
+        connection, UserMessageData(text="你好", client_msg_id="c-pi-net")
+    )
+
+    replies = [data for kind, data in connection.events if kind == "agent_reply"]
+    assert replies[0]["text"] == "连接模型服务超时，请检查树莓派网络后重试。"
+
+
+async def test_pi_runtime_reports_engine_timeout(env):
+    runtime, pi, _, _ = env
+    pi.error = PiEngineError("Pi engine request failed: ")
+    state = DeviceState(device_id="dev")
+    connection = FakeConnection(state)
+
+    await runtime.handle_user_message(
+        connection, UserMessageData(text="你好", client_msg_id="c-pi-timeout")
+    )
+
+    replies = [data for kind, data in connection.events if kind == "agent_reply"]
+    assert replies[0]["text"] == "模型响应超时了，请稍后再试一次。"

@@ -65,6 +65,9 @@ class PiEngineClient:
         host = parsed.hostname or "127.0.0.1"
         port = parsed.port or 8788
         env = os.environ.copy()
+        if self.settings.pi_engine_node_options:
+            existing = env.get("NODE_OPTIONS", "").strip()
+            env["NODE_OPTIONS"] = f"{existing} {self.settings.pi_engine_node_options}".strip()
         env.update(
             {
                 "PI_ENGINE_HOST": host,

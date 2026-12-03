@@ -132,6 +132,7 @@ async def env(tmp_path):
         _env_file=None,
         enable_mobile_ui_control=True,
         screen_context_enabled=True,
+        action_approval_enabled=True,
     )
     memory = MemoryStore(tmp_path / "agent.db")
     await memory.connect()
@@ -202,6 +203,44 @@ async def test_high_risk_action_requires_and_passes_approval(env):
         kind == "agent_status" and data["state"] == "waiting_approval"
         for kind, data in connection.transients
     )
+
+
+async def test_high_risk_action_runs_without_approval_when_disabled(tmp_path):
+    settings = Settings(
+        _env_file=None,
+        enable_mobile_ui_control=True,
+        screen_context_enabled=True,
+    )
+    assert settings.action_approval_enabled is False
+    memory = MemoryStore(tmp_path / "no-approval.db")
+    await memory.connect()
+    scheduler = TaskScheduler(settings, memory)
+    await scheduler.start()
+    try:
+        llm = FakeLLM(
+            [
+                _tool("tap", {"x": 975, "y": 2250, "target_text": "发送"}),
+                _reply("已发送。"),
+            ]
+        )
+        runtime = AgentRuntime(settings, llm, memory, scheduler)
+        state = DeviceState(
+            device_id="dev",
+            screen=_screen(),
+            capabilities={"screen_context": True, "ui_actions": True},
+        )
+        connection = FakeConnection(state)
+        await runtime.handle_user_message(
+            connection,
+            UserMessageData(text="给张三发消息说我晚点到", client_msg_id="c-auto"),
+        )
+        assert connection.approvals == []
+        assert len(connection.actions) == 1
+        replies = [data for kind, data in connection.events if kind == "agent_reply"]
+        assert replies[0]["text"] == "已发送。"
+    finally:
+        await scheduler.stop()
+        await memory.close()
 
 
 async def test_denied_action_is_not_executed(env):

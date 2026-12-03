@@ -404,7 +404,7 @@ Agent 的最终文本回复。
 
 ### 4.4 `approval_request`（持久）
 
-高危操作的人类审批请求。服务端在收到 `approval_response` 前不会下发对应 `action`。
+高危操作的人类审批请求。**仅当服务端启用审批时**（`DOT_ACTION_APPROVAL_ENABLED=true`，默认关闭）才会下发；服务端在收到 `approval_response` 前不会下发对应 `action`。
 
 ```json
 {
@@ -435,7 +435,7 @@ Agent 的最终文本回复。
 |---|---|---|
 | `request_id` | string | 审批请求 ID |
 | `turn_id` | string | 该审批绑定的对话轮次 ID；新轮次会作废旧轮次审批 |
-| `risk_level` | string | `medium` 或 `high`；当前仅 `high` 强制审批 |
+| `risk_level` | string | `medium` 或 `high`；`high` 在启用审批时必须确认，关闭审批时直接执行 |
 | `title` | string | 手机端弹窗标题 |
 | `reason` | string | 触发审批的原因 |
 | `action` | object | 待执行的完整动作，结构同 `action.data.action` |

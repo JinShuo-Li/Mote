@@ -217,6 +217,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "web_proxy_configured": bool(settings.web_proxy),
             "scheduler_read_only": settings.scheduler_read_only,
             "approval_timeout_seconds": settings.approval_timeout_seconds,
+            "action_approval_enabled": settings.action_approval_enabled,
             "history_retention_days": settings.history_retention_days,
             "auth": {
                 "device_tokens": len(settings.device_tokens),

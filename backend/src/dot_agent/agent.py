@@ -25,6 +25,7 @@ from dot_agent.llm import (
     AgentMode,
     LLMClient,
     LLMError,
+    LLMNetworkError,
     LLMTimeoutError,
     ModelChoice,
     ModelRouter,
@@ -448,6 +449,18 @@ class AgentRuntime:
                     "error",
                     conversation_id=conversation_id,
                 )
+            except LLMNetworkError as exc:
+                outcome = "llm_network"
+                logger.warning("LLM network failure: %s", exc)
+                await self._safe_reply(
+                    connection,
+                    device_id,
+                    "连接模型服务超时，请检查树莓派网络后重试。",
+                    AgentMode.FAST,
+                    message.client_msg_id,
+                    "error",
+                    conversation_id=conversation_id,
+                )
             except LLMError as exc:
                 outcome = "llm_error"
                 logger.warning("LLM failure: %s", exc)
@@ -853,7 +866,7 @@ class AgentRuntime:
         assessment = assess_action(
             action, state.screen, user_text, recent=state.recent_action_types
         )
-        if assessment.requires_approval:
+        if assessment.requires_approval and self.settings.action_approval_enabled:
             await self._set_status(connection, "waiting_approval", assessment.title)
             try:
                 approved = await connection.request_approval(
@@ -870,6 +883,14 @@ class AgentRuntime:
                 return {"status": "denied", "error": "用户拒绝了该操作，不要重试同一动作"}
             logger.info(
                 "high-risk action approved device=%s type=%s categories=%s",
+                state.device_id,
+                action.type,
+                assessment.categories,
+            )
+        elif assessment.requires_approval:
+            logger.warning(
+                "high-risk action auto-approved (approvals disabled) "
+                "device=%s type=%s categories=%s",
                 state.device_id,
                 action.type,
                 assessment.categories,

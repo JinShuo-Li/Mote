@@ -28,7 +28,7 @@ The first release deliberately shrinks the execution boundary to the Raspberry P
 - **Screen context is off by default.** `DOT_SCREEN_CONTEXT_ENABLED=false` makes the server ignore `ui_tree`. The Android client also has its own local switch and only advertises `screen_context` in `hello` when enabled. Password fields are redacted and sensitive windows report `secure_window:true` with no nodes.
 - **Mobile UI control is off by default.** `DOT_ENABLE_MOBILE_UI_CONTROL=false` removes every UI tool (`tap_node`, `tap`, `swipe`, `input_text`, `back`, `home`, `open_app`) from the LLM tool list. Even if the model hallucinates one, the dispatcher blocks it and no WebSocket `action` frame is sent. The Android client must also enable its local switch and advertise `ui_actions`. Actions carry a `screen_id`; the client rejects stale actions.
 - **Scheduled routines are read-only by default.** `DOT_SCHEDULER_READ_ONLY=true` restricts `scheduled_routine` runs to `search_memory`, `list_tasks` and `reply`. Side-effect tools (`remember`, `schedule_task`, `cancel_task`) and all UI control are blocked, so a prompt injection in fetched content cannot mutate state. Results are only delivered as a `proactive_push` briefing.
-- **Approvals are short-lived and turn-bound.** `DOT_APPROVAL_TIMEOUT_SECONDS=60` is the default card lifetime; expired approvals are denied automatically. Every approval carries a `turn_id`; a new user instruction expires any pending approval from the previous turn and the server emits `approval_expired`.
+- **Approvals are optional and off by default.** `DOT_ACTION_APPROVAL_ENABLED=false` lets high-risk actions run immediately and logs the classification; this is the owner's preference because a per-action prompt made UI automation unusably slow. When enabled, `DOT_APPROVAL_TIMEOUT_SECONDS=60` is the card lifetime, expired approvals are denied, and every approval carries a `turn_id`; a new user instruction expires pending approvals and the server emits `approval_expired`.
 - **Auth is header-only.** The WebSocket and HTTP endpoints accept `Authorization: Bearer <token>` and reject query-string tokens. `DOT_DEVICE_TOKENS` binds one token to one device id and supports instant revocation by deleting the entry.
 - **Legacy actions are safe to ignore.** A client that receives an `action`/ui_action while UI control is disabled should ignore it and return `action_result` with `status:"unsupported"`.
 
@@ -106,6 +106,7 @@ All app settings use the `DOT_` prefix; OpenCode/DeepSeek settings use their can
 | `DOT_PI_ENGINE_AUTOSTART` | `true` | Start the Node engine from the Python shell |
 | `DOT_PI_ENGINE_DIR` | `pi_engine` | Node engine directory (relative to backend cwd) |
 | `DOT_PI_ENGINE_NODE` | `node` | Node executable name/path |
+| `DOT_PI_ENGINE_NODE_OPTIONS` | empty | Extra `NODE_OPTIONS`; use `--dns-result-order=ipv6first` when the model host's IPv4 path is broken |
 | `DOT_PI_ENGINE_TOKEN` | random at startup | Shared token for the localhost engine + bridge |
 | `DOT_PI_ENGINE_STARTUP_TIMEOUT_S` | `30` | Max wait for the engine to become healthy |
 | `DOT_PI_ENGINE_REQUEST_TIMEOUT_S` | `150` | Per-run timeout for the Pi engine |
@@ -118,6 +119,7 @@ All app settings use the `DOT_` prefix; OpenCode/DeepSeek settings use their can
 | `DOT_ENABLE_MOBILE_UI_CONTROL` | `false` | Expose mobile UI tools to the LLM and executor |
 | `DOT_SCREEN_CONTEXT_ENABLED` | `false` | Accept and use read-only `ui_tree` screen context |
 | `DOT_APPROVAL_TIMEOUT_SECONDS` | `60` | High-risk approval lifetime (deny on expiry) |
+| `DOT_ACTION_APPROVAL_ENABLED` | `false` | Require a phone prompt before high-risk UI actions |
 | `DOT_SCHEDULER_READ_ONLY` | `true` | Restrict scheduled routines to read-only tools |
 | `DOT_OUTBOX_LIMIT` | `50` | Reconnect replay buffer per device |
 | `DOT_SCHEDULER_TIMEZONE` | `Asia/Shanghai` | Cron timezone |

@@ -39,6 +39,10 @@ class LLMTimeoutError(LLMError):
     pass
 
 
+class LLMNetworkError(LLMError):
+    """DNS/TCP/TLS failure: the model endpoint could not be reached."""
+
+
 class ModelRouter:
     """Pick a fast screen-decision model or the reasoning model.
 
@@ -240,7 +244,7 @@ class LLMClient:
         except openai.APITimeoutError as exc:
             raise LLMTimeoutError("模型调用超时") from exc
         except openai.APIConnectionError as exc:
-            raise LLMError("无法连接模型服务") from exc
+            raise LLMNetworkError("无法连接模型服务") from exc
         except openai.APIStatusError as exc:
             retryable = exc.status_code >= 500 or exc.status_code == 429
             logger.warning("LLM HTTP %s: %s", exc.status_code, exc.message)

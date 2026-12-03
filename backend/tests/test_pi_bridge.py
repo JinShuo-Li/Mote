@@ -57,6 +57,7 @@ def _settings(tmp_path, *, mobile: bool) -> Settings:
         pi_engine_token="bridge-token",
         enable_mobile_ui_control=mobile,
         screen_context_enabled=mobile,
+        action_approval_enabled=True,
         scheduler_read_only=True,
     )
 
