@@ -1,0 +1,80 @@
+from dot_agent.protocol import ActionSpec, ForegroundApp, NodeCenter, ScreenContext, UINode
+from dot_agent.risk import RiskLevel, assess_action, display_action
+
+
+def _screen(app_name: str = "微信", package: str = "com.tencent.mm") -> ScreenContext:
+    return ScreenContext(
+        app=ForegroundApp(package=package, name=app_name),
+        nodes=[
+            UINode(
+                id="n-send",
+                text="发送",
+                clickable=True,
+                center=NodeCenter(x=975, y=2250),
+            ),
+            UINode(
+                id="n-settings",
+                text="设置",
+                clickable=True,
+                center=NodeCenter(x=100, y=100),
+            ),
+        ],
+    )
+
+
+def _screen_with_password() -> ScreenContext:
+    screen = _screen("支付宝", "com.eg.android.AlipayGphone")
+    screen.nodes.append(
+        UINode(
+            id="n-password",
+            text="请输入支付密码",
+            editable=True,
+            focused=True,
+            center=NodeCenter(x=540, y=1200),
+        )
+    )
+    return screen
+
+
+def test_send_tap_requires_approval():
+    action = ActionSpec(type="tap", x=975, y=2250, target_text="发送")
+    result = assess_action(action, _screen(), "给张三发消息")
+    assert result.level is RiskLevel.HIGH
+    assert result.requires_approval
+
+
+def test_payment_tap_requires_approval():
+    action = ActionSpec(type="tap", x=540, y=1200, target_text="确认付款")
+    result = assess_action(action, _screen("支付宝", "com.eg.android.AlipayGphone"))
+    assert result.level is RiskLevel.HIGH
+    assert "payment" in result.categories
+
+
+def test_normal_tap_is_low():
+    action = ActionSpec(type="tap", x=100, y=100, target_text="设置")
+    assert assess_action(action, _screen()).level is RiskLevel.LOW
+
+
+def test_opening_alipay_is_not_blocked():
+    action = ActionSpec(type="open_app", package="com.eg.android.AlipayGphone", app_name="支付宝")
+    screen = _screen("支付宝", "com.eg.android.AlipayGphone")
+    assert assess_action(action, screen).level is RiskLevel.LOW
+
+
+def test_password_input_is_high_and_masked():
+    action = ActionSpec(type="input_text", text="123456", target_text="支付密码")
+    screen = _screen_with_password()
+    result = assess_action(action, screen)
+    assert result.level is RiskLevel.HIGH
+    assert display_action(action, screen)["text"] == "••••••"
+
+
+def test_generic_confirm_with_sensitive_intent():
+    action = ActionSpec(type="tap", x=1, y=1, target_text="确定")
+    result = assess_action(action, _screen(), "帮我转账 100 元")
+    assert result.level is RiskLevel.HIGH
+
+
+def test_plain_input_text_is_low():
+    action = ActionSpec(type="input_text", text="我晚点到", target_text="输入框")
+    assert assess_action(action, _screen()).level is RiskLevel.LOW

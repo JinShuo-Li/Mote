@@ -1,0 +1,324 @@
+"""High-risk operation classifier.
+
+Anything classified as ``high`` must go through an ``approval_request`` before
+the corresponding action is sent to the device. Payment / messaging / deletion
+/ privacy / system changes are always high risk.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from enum import StrEnum
+
+from dot_agent.protocol import ActionSpec, ScreenContext, UINode
+
+
+class RiskLevel(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+PAYMENT_KEYWORDS = (
+    "支付",
+    "付款",
+    "转账",
+    "红包",
+    "充值",
+    "提现",
+    "下单",
+    "购买",
+    "确认订单",
+    "免密",
+    "扫码付",
+    "付款码",
+    "收款",
+    "还款",
+    "贷款",
+    "投资",
+    "买入",
+    "卖出",
+    "结账",
+    "结算",
+    "余额",
+    "银行卡",
+)
+
+SEND_KEYWORDS = (
+    "发送",
+    "发消息",
+    "发给",
+    "发布",
+    "发朋友圈",
+    "评论",
+    "回复",
+    "拨号",
+    "呼叫",
+    "打电话",
+    "短信",
+    "邮件",
+    "分享",
+    "转发",
+)
+
+DELETE_KEYWORDS = (
+    "删除",
+    "清空",
+    "卸载",
+    "注销",
+    "退出登录",
+    "解绑",
+    "取消订单",
+    "撤销",
+    "格式化",
+    "恢复出厂",
+    "销毁",
+)
+
+PRIVACY_KEYWORDS = (
+    "验证码",
+    "密码",
+    "通讯录",
+    "相册",
+    "位置",
+    "定位",
+    "录音",
+    "摄像头",
+    "权限",
+    "身份证",
+    "人脸",
+    "指纹",
+    "授权",
+)
+
+SYSTEM_KEYWORDS = (
+    "安装",
+    "更新系统",
+    "系统设置",
+    "无障碍",
+    "设备管理员",
+    "开发者选项",
+    "root",
+)
+
+GENERIC_CONFIRM_WORDS = (
+    "确定",
+    "确认",
+    "是",
+    "好的",
+    "继续",
+    "完成",
+    "提交",
+    "同意",
+    "允许",
+    "下一步",
+    "立即",
+    "去支付",
+)
+
+PAYMENT_APPS = (
+    "支付宝",
+    "云闪付",
+    "银行",
+    "paypal",
+    "alipay",
+    "unionpay",
+    "wallet",
+    "招商银行",
+    "工商银行",
+    "建设银行",
+    "农业银行",
+    "中国银行",
+)
+
+SECRET_FIELD_HINTS = (
+    "密码",
+    "password",
+    "passwd",
+    "验证码",
+    "otp",
+    "pin",
+    "金额",
+    "amount",
+    "收款人",
+    "账号",
+    "卡号",
+    "身份证",
+)
+
+_CATEGORY_RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    ("payment", PAYMENT_KEYWORDS, "确认支付/资金操作"),
+    ("delete", DELETE_KEYWORDS, "确认删除/破坏性操作"),
+    ("send", SEND_KEYWORDS, "确认发送/发布操作"),
+    ("privacy", PRIVACY_KEYWORDS, "确认隐私/授权操作"),
+    ("system", SYSTEM_KEYWORDS, "确认系统变更操作"),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RiskAssessment:
+    level: RiskLevel
+    title: str
+    reason: str
+    categories: tuple[str, ...] = ()
+
+    @property
+    def requires_approval(self) -> bool:
+        return self.level is RiskLevel.HIGH
+
+
+def _match_categories(text: str) -> list[tuple[str, str]]:
+    lowered = text.lower()
+    hits: list[tuple[str, str]] = []
+    for name, keywords, title in _CATEGORY_RULES:
+        if any(keyword.lower() in lowered for keyword in keywords):
+            hits.append((name, title))
+    return hits
+
+
+def _node_for_action(action: ActionSpec, screen: ScreenContext | None) -> UINode | None:
+    if screen is None:
+        return None
+    if action.node_id:
+        for node in screen.nodes:
+            if node.id == action.node_id:
+                return node
+    if action.x is None or action.y is None:
+        return None
+    best: tuple[float, UINode] | None = None
+    for node in screen.nodes:
+        distance = math.hypot(node.center.x - action.x, node.center.y - action.y)
+        if distance <= 80 and (best is None or distance < best[0]):
+            best = (distance, node)
+    return best[1] if best else None
+
+
+def _target_text(action: ActionSpec, screen: ScreenContext | None) -> str:
+    parts: list[str] = []
+    if action.target_text:
+        parts.append(action.target_text)
+    node = _node_for_action(action, screen)
+    if node is not None:
+        parts.extend(part for part in (node.text, node.desc) if part)
+    return " ".join(parts)
+
+
+def _contains_confirm_word(text: str) -> bool:
+    lowered = text.strip().lower()
+    for word in GENERIC_CONFIRM_WORDS:
+        if word == "是":
+            if lowered == word:
+                return True
+        elif word in lowered:
+            return True
+    return False
+
+
+def _focused_hint(screen: ScreenContext | None) -> str:
+    if screen is None:
+        return ""
+    parts: list[str] = []
+    for node in screen.nodes:
+        if node.focused or node.editable:
+            parts.extend(part for part in (node.text, node.desc) if part)
+    return " ".join(parts)
+
+
+def _is_payment_app(screen: ScreenContext | None) -> bool:
+    if screen is None:
+        return False
+    app = f"{screen.app.name} {screen.app.package}".lower()
+    return any(hint.lower() in app for hint in PAYMENT_APPS)
+
+
+def is_secret_input(action: ActionSpec, screen: ScreenContext | None) -> bool:
+    if action.type != "input_text":
+        return False
+    hint = _focused_hint(screen).lower()
+    return any(word.lower() in hint for word in SECRET_FIELD_HINTS)
+
+
+def assess_action(
+    action: ActionSpec,
+    screen: ScreenContext | None = None,
+    user_text: str = "",
+) -> RiskAssessment:
+    if action.type in ("back", "home", "open_app"):
+        return RiskAssessment(RiskLevel.LOW, "常规操作", "系统导航/打开应用")
+
+    target = _target_text(action, screen)
+    hits = _match_categories(target)
+
+    if action.type == "input_text":
+        hint = _focused_hint(screen)
+        hint_hits = _match_categories(hint)
+        if hint_hits:
+            hits.extend(hint_hits)
+        if is_secret_input(action, screen):
+            return RiskAssessment(
+                RiskLevel.HIGH,
+                "确认输入敏感信息",
+                f"当前输入框涉及「{hint[:40]}」，输入内容需要人工确认",
+                ("privacy",),
+            )
+        # Typing an OTP-looking code (4-8 digits) into an unlabeled field is
+        # still worth flagging when the screen is a payment/login flow.
+        value = (action.text or "").strip()
+        if value.isdigit() and 4 <= len(value) <= 8 and (
+            _is_payment_app(screen) or any(w in hint for w in ("登录", "验证", "绑定"))
+        ):
+            return RiskAssessment(
+                    RiskLevel.HIGH,
+                    "确认输入验证码",
+                    "检测到疑似验证码/密码输入",
+                    ("privacy",),
+                )
+
+    if hits:
+        primary = hits[0]
+        names = tuple(dict.fromkeys(name for name, _ in hits))
+        return RiskAssessment(
+            RiskLevel.HIGH,
+            primary[1],
+            f"目标操作涉及：{'、'.join(title for _, title in hits[:2])}",
+            names,
+        )
+
+    # Generic confirmation buttons ("确定"/"下一步") become risky when the user's
+    # instruction itself is about payment / sending / deleting.
+    lowered_target = target.lower()
+    if action.type == "tap" and _contains_confirm_word(lowered_target):
+        user_hits = _match_categories(user_text)
+        if user_hits:
+            name, title = user_hits[0]
+            return RiskAssessment(
+                RiskLevel.HIGH,
+                title,
+                f"用户指令涉及敏感操作，且即将点击「{action.target_text or '确认按钮'}」",
+                (name,),
+            )
+
+    # Unknown coordinates in a payment app during a sensitive instruction get a
+    # medium warning but do not block navigation.
+    if (
+        action.type in ("tap", "swipe")
+        and _is_payment_app(screen)
+        and _match_categories(user_text)
+    ):
+        return RiskAssessment(
+            RiskLevel.MEDIUM,
+            "资金类应用操作",
+            "当前处于资金类应用，已记录该操作",
+            tuple(name for name, _ in _match_categories(user_text)),
+        )
+
+    return RiskAssessment(RiskLevel.LOW, "常规操作", "未检测到敏感操作")
+
+
+def display_action(action: ActionSpec, screen: ScreenContext | None = None) -> dict:
+    """Action payload safe to show in the approval dialog / logs."""
+    payload = action.to_wire()
+    if is_secret_input(action, screen):
+        payload["text"] = "••••••"
+    return payload
