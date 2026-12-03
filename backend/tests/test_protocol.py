@@ -23,6 +23,11 @@ def test_parse_hello():
     assert env.data["device_id"] == "android-test"
 
 
+def test_parse_cancel():
+    env = parse_client_message(_frame("cancel", {"reason": "user_stop"}))
+    assert env.type == "cancel"
+
+
 def test_reject_unknown_type():
     with pytest.raises(ProtocolError):
         parse_client_message(_frame("rm_rf", {}))

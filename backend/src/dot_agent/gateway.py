@@ -16,6 +16,7 @@ from dot_agent.connection import Connection, ConnectionClosed, ConnectionManager
 from dot_agent.protocol import (
     ActionResultData,
     ApprovalResponseData,
+    CancelData,
     ClientAckData,
     HelloData,
     ProtocolError,
@@ -129,6 +130,9 @@ class WebSocketGateway:
                 await self._send_error(connection, "BAD_MESSAGE", "连接已完成握手")
             elif msg_type == "user_message":
                 await self._dispatch_user_message(connection, data)
+            elif msg_type == "cancel":
+                CancelData.model_validate(data)
+                await connection.cancel_agent()
             elif msg_type == "ui_tree":
                 self._update_screen(connection, data)
             elif msg_type == "action_result":

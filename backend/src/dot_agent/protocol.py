@@ -21,6 +21,7 @@ ApprovalExpiryReason = Literal["timeout", "superseded"]
 CLIENT_MESSAGE_TYPES = {
     "hello",
     "user_message",
+    "cancel",
     "ui_tree",
     "action_result",
     "approval_response",
@@ -218,6 +219,12 @@ class UserMessageData(BaseModel):
     input_mode: Literal["text", "voice"] = "text"
     client_msg_id: str = Field(min_length=1, max_length=128)
     foreground_app: ForegroundApp | None = None
+
+
+class CancelData(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    reason: Literal["user_stop"] = "user_stop"
 
 
 class ActionResultData(BaseModel):

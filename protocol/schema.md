@@ -34,7 +34,7 @@
 | `seq` | int | 否 | **仅服务端持久消息**携带，单调递增，从 1 开始，用于 ACK 与断线恢复 |
 | `data` | object | 是 | 类型相关的负载 |
 
-服务端下发的持久消息（`agent_reply`、`action`、`approval_request`、`proactive_push`）携带 `seq`，客户端处理完后必须回 `client_ack`。`server_hello`、`ping`、`pong`、`error`、`agent_status` 为瞬态消息，不携带 `seq`，不需要 ACK。
+服务端下发的持久消息（`agent_reply`、`action`、`approval_request`、`approval_expired`、`proactive_push`）携带 `seq`，客户端处理完后必须回 `client_ack`。`server_hello`、`ping`、`pong`、`error`、`agent_status` 为瞬态消息，不携带 `seq`，不需要 ACK。
 
 客户端消息不需要 `seq`；服务端通过消息 `id` 或业务字段（`action_id`、`request_id`、`client_msg_id`）关联。
 
@@ -268,6 +268,26 @@
 ```
 
 `data.ts` 为客户端毫秒时间戳，服务端在 `pong.data.echo` 中原样返回。
+
+### 3.8 `cancel`
+
+请求停止当前连接上正在执行的 Agent 任务，并作废所有挂起审批。该消息为瞬态消息，不携带 `seq`，不需要 ACK。
+
+```json
+{
+  "v": 1,
+  "type": "cancel",
+  "id": "c-cancel-6001",
+  "ts": "2026-12-03T14:02:00.500Z",
+  "data": { "reason": "user_stop" }
+}
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reason` | string | 是 | 当前固定为 `user_stop` |
+
+服务端取消当前连接创建的 Agent 任务，以 `superseded` 原因作废旧审批，并下发 `agent_status {state:"idle"}`。断开连接不属于取消指令；客户端需要主动停止时应发送 `cancel`。
 
 ---
 

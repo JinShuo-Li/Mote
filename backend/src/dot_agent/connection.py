@@ -289,6 +289,20 @@ class Connection:
                 pending.future.set_exception(ApprovalExpired(reason))
         return len(expired)
 
+    async def cancel_agent(self) -> int:
+        """Cancel this connection's active agent runs and invalidate approvals."""
+        await self.expire_approvals(reason="superseded")
+        current = asyncio.current_task()
+        tasks = [task for task in self.tasks if task is not current and not task.done()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        await self.send_transient(
+            "agent_status", {"state": "idle", "detail": "已停止当前任务"}
+        )
+        return len(tasks)
+
     def resolve_action(self, result: ActionResultData) -> bool:
         if result.ui_tree:
             try:

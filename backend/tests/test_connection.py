@@ -174,6 +174,30 @@ async def test_new_turn_expires_pending_approval(settings):
     await manager.unbind(conn)
 
 
+async def test_cancel_agent_cancels_active_task(settings):
+    manager = ConnectionManager(settings)
+    ws = FakeWebSocket()
+    conn = Connection(ws, settings, manager)
+    await manager.bind(conn, HelloData(device_id="dev"))
+
+    started = asyncio.Event()
+
+    async def run_agent() -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    task = asyncio.create_task(run_agent())
+    conn.tasks.add(task)
+    task.add_done_callback(conn.tasks.discard)
+    await started.wait()
+
+    assert await conn.cancel_agent() == 1
+    assert task.cancelled()
+    status = [frame for frame in ws.sent if frame["type"] == "agent_status"]
+    assert status[-1]["data"] == {"state": "idle", "detail": "已停止当前任务"}
+    await manager.unbind(conn)
+
+
 async def test_reconnect_replays_only_unacked(settings):
     manager = ConnectionManager(settings)
     ws1 = FakeWebSocket()
