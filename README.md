@@ -22,7 +22,7 @@ The phone never runs a local LLM. The backend keeps one long-lived WebSocket per
 
 ## Status
 
-The **backend and WebSocket protocol are implemented and deployed**; the Android client is the next milestone. The capabilities below are live on the backend side and exercised by the test suite and end-to-end WebSocket runs.
+The **backend and WebSocket protocol are implemented and deployed**; the Android client is the next milestone. The agent loop now runs in a Node/Pi engine (`pi-agent-core` + `pi-ai`), wrapped by the Python FastAPI shell that owns the Android protocol, approvals, memory and scheduler.
 
 ## V1 security posture
 
@@ -37,12 +37,13 @@ See [`backend/README.md`](backend/README.md) for the full policy.
 ## What works today
 
 - **Screen-aware actions (gated)** — when explicitly enabled, the agent receives a compact UI node tree (text, description, clickable/editable, center `x/y`) and operates through `tap`, `swipe`, `input_text`, `back`, `home`, `open_app`. With the default configuration these tools are not exposed at all.
+- **Pi agent core** — the generic loop, tool calling, model catalog and event handling come from `@earendil-works/pi-agent-core` and `@earendil-works/pi-ai`; the Python shell starts it as a local child process and talks to it over localhost HTTP.
 - **Dual-model routing** — short, screen-local instructions go to `deepseek-v4.1-flash` (low reasoning effort, seconds); long or multi-step requests go to `deepseek-v4-pro`.
 - **Human approval for risky actions** — payment, transfer, sending messages, deletion, privacy/authorization, and system changes trigger an `approval_request` before anything is executed. `input_text` with `submit=true` also requires approval unless the field is clearly a search box.
 - **Single-device WebSocket** — heartbeat, ACK, outbox replay, session recovery after reconnect or server restart, and proactive pushes while offline.
 - **Persistent memory** — conversations, user preferences, and app habits in SQLite; Chinese-friendly full-text search through FTS5 (trigram) with a `LIKE` fallback.
 - **Proactive scheduling** — create/list/cancel cron jobs through natural conversation; fires generate a briefing and push it to the phone.
-- **Pi 5 friendly** — pure Python/ARM64 wheels only, no PyTorch or local embedding models, one shared `aiosqlite` connection, low memory footprint.
+- **Pi 5 friendly** — ARM64 Python wheels only, no PyTorch or local embedding models, one shared `aiosqlite` connection, and a lean Node engine that excludes Pi's TUI/coding tools.
 
 ## Repository layout
 
@@ -53,8 +54,9 @@ dot-agent/
 ├── protocol/
 │   └── schema.md          # WebSocket JSON protocol — single source of truth
 ├── backend/
-│   ├── src/dot_agent/     # FastAPI app, gateway, agent, memory, scheduler, risk
-│   ├── tests/             # protocol, risk, memory, scheduler, agent, app tests
+│   ├── src/dot_agent/     # FastAPI shell: gateway, approvals, memory, scheduler
+│   ├── pi_engine/         # Node/Pi agent engine (pi-agent-core + pi-ai)
+│   ├── tests/             # protocol, security, Pi bridge, runtime tests
 │   ├── systemd/           # user-level systemd unit (Restart=always)
 │   ├── scripts/deploy.sh  # one-shot Tailscale SSH deployment
 │   ├── .env.example       # configuration template
@@ -65,11 +67,17 @@ dot-agent/
 ## Quick start (backend, WSL / x86_64)
 
 ```bash
-cd backend
+cd backend/pi_engine
+npm install
+npm run build
+
+cd ..
 cp .env.example .env      # fill OPENCODE_API_KEY and DOT_AUTH_TOKEN
 uv sync
 uv run uvicorn dot_agent.main:app --reload --host 0.0.0.0 --port 8787
 ```
+
+The Python shell starts the Node engine automatically (`DOT_AGENT_ENGINE=pi` in `.env.example`).
 
 Check it:
 
@@ -89,7 +97,7 @@ cd backend
 # or omit --with-env and fill ~/dot-agent/backend/.env on the Pi
 ```
 
-The script verifies SSH, installs `uv`, rsyncs the backend, runs `uv sync --frozen --no-dev`, renders `systemd/do-agent.service`, enables/starts it, and waits for `/health`.
+The script verifies SSH, installs `uv` and Node.js 22, rsyncs the backend, builds the Pi engine (`npm ci && npm run build && npm prune --omit=dev`), runs `uv sync --frozen --no-dev`, renders `systemd/do-agent.service`, enables/starts it, and waits for `/health`.
 
 On the Pi:
 

@@ -10,18 +10,15 @@ Designed to run on a Raspberry Pi 5 (ARM64, 4 GB RAM) behind Tailscale. All reas
 Android Dot (overlay + AccessibilityService)
         │  WebSocket JSON (protocol/schema.md)
         ▼
-FastAPI WebSocket gateway
+FastAPI Python shell (gateway, approvals, memory, scheduler)
+        │  localhost HTTP /v1/run
+        ▼
+Node/Pi engine (pi-agent-core + pi-ai)
+        │  OpenCode Go → deepseek-v4.1-flash / deepseek-v4-pro
         │
-        ├── Agent runtime (ReAct tool-calling loop)
-        │      ├── fast model    deepseek-v4.1-flash   (screen-aware quick actions)
-        │      └── reasoning     deepseek-v4-pro       (multi-step planning)
-        │      └── policy gates:
-        │             • mobile UI tools disabled by default
-        │             • read-only scheduled routines
-        │             • high-risk interceptor → approval_request → Android UI
-        │
-        ├── SQLite (aiosqlite + FTS5)  conversations / preferences / app habits / tasks
-        └── APScheduler              cron jobs → proactive_push
+        └── custom tools ──HTTP──▶ Python /internal/pi/tool
+                                      │
+                                      └── risk gate → approval_request → Android action
 ```
 
 ## Security posture (v1)
@@ -33,20 +30,29 @@ The first release deliberately shrinks the execution boundary to the Raspberry P
 - **Approvals are short-lived and turn-bound.** `DOT_APPROVAL_TIMEOUT_SECONDS=60` is the default card lifetime; expired approvals are denied automatically. Every approval carries a `turn_id`; a new user instruction expires any pending approval from the previous turn and the server emits `approval_expired`.
 - **Legacy actions are safe to ignore.** A client that receives an `action`/ui_action while UI control is disabled should ignore it and return `action_result` with `status:"unsupported"`.
 
+The Python side remains the source of truth for Android protocol, approvals, memory (SQLite + FTS5), and APScheduler. The Node side owns the generic agent loop, model calls, tool calling and event handling. `DOT_AGENT_ENGINE=python` keeps the legacy in-process loop for tests and emergency fallback.
+
 ## Requirements
 
 - Python >= 3.11
 - [uv](https://docs.astral.sh/uv/)
+- Node.js >= 22.19 + npm (for the Pi engine)
 - An OpenCode Go API key (OpenCode Zen console)
 
 ## Local development (WSL / x86_64)
 
 ```bash
-cd backend
+cd backend/pi_engine
+npm install
+npm run build
+
+cd ..
 cp .env.example .env          # then fill OPENCODE_API_KEY and DOT_AUTH_TOKEN
 uv sync
 uv run uvicorn dot_agent.main:app --reload --host 0.0.0.0 --port 8787
 ```
+
+With `DOT_AGENT_ENGINE=pi` (the `.env.example` default), the Python shell starts the Node engine as a child process on `127.0.0.1:8788` and waits for its health check.
 
 Health check:
 
@@ -75,7 +81,14 @@ All app settings use the `DOT_` prefix; OpenCode/DeepSeek settings use their can
 | `OPENCODE_API_KEY` | — | API key (never commit) |
 | `DEEPSEEK_FAST_MODEL` | `deepseek-v4.1-flash` | Fast screen-decision model |
 | `DEEPSEEK_REASONING_MODEL` | `deepseek-v4-pro` | Reasoning / planning model |
-| `DOT_MAX_REACT_STEPS` | `6` | Max tool-calling iterations per request |
+| `DOT_AGENT_ENGINE` | `python` (code) / `pi` (`.env.example`) | `pi` = Node/Pi engine; `python` = legacy loop |
+| `DOT_PI_ENGINE_URL` | `http://127.0.0.1:8788` | Local Pi engine HTTP endpoint |
+| `DOT_PI_ENGINE_AUTOSTART` | `true` | Start the Node engine from the Python shell |
+| `DOT_PI_ENGINE_DIR` | `pi_engine` | Node engine directory (relative to backend cwd) |
+| `DOT_PI_ENGINE_NODE` | `node` | Node executable name/path |
+| `DOT_PI_ENGINE_REQUEST_TIMEOUT_S` | `150` | Per-run timeout for the Pi engine |
+| `DOT_PI_BRIDGE_URL` | `http://127.0.0.1:8787/internal/pi/tool` | Python tool-bridge endpoint used by Pi custom tools |
+| `DOT_MAX_REACT_STEPS` | `6` | Max tool-calling iterations per request (legacy loop) |
 | `DOT_FAST_REASONING_EFFORT` | `low` | DeepSeek reasoning effort for the fast model |
 | `DOT_REASONING_EFFORT` | `high` | DeepSeek reasoning effort for the reasoning model |
 | `DOT_HEARTBEAT_INTERVAL_S` | `25` | Server ping interval |
@@ -102,12 +115,13 @@ cd backend
 The script:
 
 1. verifies SSH connectivity over Tailscale;
-2. installs `uv` on the Pi if missing;
-3. rsyncs `backend/` (excluding `.venv`, `data`, `.env`);
+2. installs `uv` and Node.js 22 (ARM64 tarball under `~/.local/node`) if missing;
+3. rsyncs `backend/` (excluding `.venv`, `data`, `.env`, `node_modules`, `dist`);
 4. copies the local `.env` with `--with-env`, otherwise creates `.env` from `.env.example` (then **fill in the API key and token**);
 5. runs `uv sync --frozen --no-dev` (ARM64 wheels only, no local ML);
-6. enables `linger` and installs a **user-level** systemd service (`~/.config/systemd/user/do-agent.service`) with `Restart=always`, so no `sudo` is required;
-7. starts the service and checks `/health`.
+6. runs `npm ci`, `npm run build`, and prunes dev dependencies in `pi_engine/`;
+7. enables `linger` and installs a **user-level** systemd service (`~/.config/systemd/user/do-agent.service`) with `Restart=always`, so no `sudo` is required;
+8. starts the service and checks `/health` (including `agent_engine=pi` and `pi_engine_ready=true`).
 
 Manage it on the Pi:
 
@@ -140,11 +154,15 @@ backend/
 │   ├── protocol.py        # inbound/outbound message models
 │   ├── gateway.py         # WebSocket auth, handshake, dispatch
 │   ├── connection.py      # per-device connection, seq, outbox, heartbeat
-│   ├── agent.py           # ReAct loop + tools
+│   ├── agent.py           # legacy ReAct loop + shared prompt helpers
+│   ├── pi_runtime.py      # PiAgentRuntime: delegates the loop to Node
+│   ├── pi_client.py       # Node subprocess lifecycle + localhost HTTP client
+│   ├── pi_bridge.py       # Pi custom-tool bridge → approvals/actions/memory
 │   ├── risk.py            # high-risk classifier / approval policy
 │   ├── llm.py             # OpenCode Go client + model router
 │   ├── memory.py          # aiosqlite + FTS5 store
 │   └── scheduler.py       # APScheduler cron jobs + proactive push
+├── pi_engine/             # Node/Pi agent engine (pi-agent-core + pi-ai)
 ├── systemd/do-agent.service  # user-level unit, Restart=always
 ├── scripts/deploy.sh         # Tailscale SSH one-shot deploy
 └── tests/

@@ -14,6 +14,7 @@ PI_HOST="${PI_HOST:-100.113.13.62}"
 PI_USER="${PI_USER:-lijs}"
 DOT_PORT="${DOT_PORT:-8787}"
 SERVICE_NAME="${SERVICE_NAME:-do-agent}"
+NODE_VERSION="${NODE_VERSION:-22.19.0}"
 WITH_ENV=0
 for arg in "$@"; do
     case "$arg" in
@@ -53,6 +54,22 @@ ssh "${SSH_OPTS[@]}" "$SSH_TARGET" '
     uv --version
 '
 
+log "installing Node.js ${NODE_VERSION} on the Pi if needed"
+ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "
+    set -e
+    export PATH=\"\$HOME/.local/node/bin:\$HOME/.local/bin:\$PATH\"
+    if ! command -v node >/dev/null 2>&1 || [ \"\$(node -p 'process.versions.node.split(\".\")[0]')\" -lt 22 ]; then
+        mkdir -p \"\$HOME/.local\"
+        cd \"\$HOME/.local\"
+        curl -fsSLO 'https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-arm64.tar.xz'
+        tar -xJf 'node-v${NODE_VERSION}-linux-arm64.tar.xz'
+        ln -sfn \"\$HOME/.local/node-v${NODE_VERSION}-linux-arm64\" \"\$HOME/.local/node\"
+        rm -f 'node-v${NODE_VERSION}-linux-arm64.tar.xz'
+    fi
+    node --version
+    npm --version
+"
+
 log "syncing backend/ to ${REMOTE_BACKEND}"
 ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "mkdir -p '${REMOTE_BACKEND}' '${REMOTE_BACKEND}/data' && chmod 700 '${REMOTE_BACKEND}/data'"
 rsync -az --delete \
@@ -62,6 +79,8 @@ rsync -az --delete \
     --exclude '__pycache__' \
     --exclude '.pytest_cache' \
     --exclude '.ruff_cache' \
+    --exclude 'node_modules' \
+    --exclude 'dist' \
     "${BACKEND_DIR}/" "${SSH_TARGET}:${REMOTE_BACKEND}/"
 
 if [[ "$WITH_ENV" == "1" ]]; then
@@ -82,6 +101,18 @@ else
         fi
     "
 fi
+
+log "building the Pi engine"
+ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "
+    set -e
+    export PATH=\"\$HOME/.local/node/bin:\$HOME/.local/bin:\$PATH\"
+    cd '${REMOTE_BACKEND}/pi_engine'
+    npm ci --no-audit --no-fund
+    npm run build
+    npm prune --omit=dev --no-audit --no-fund
+    test -f dist/server.js
+    echo 'pi engine built'
+"
 
 log "installing Python dependencies with uv"
 ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "
@@ -120,7 +151,7 @@ ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "
 
 log "waiting for /health on the Pi"
 HEALTH=""
-for _ in $(seq 1 25); do
+for _ in $(seq 1 40); do
     if HEALTH="$(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "curl -fsS --max-time 3 http://127.0.0.1:${DOT_PORT}/health" 2>/dev/null)"; then
         break
     fi
