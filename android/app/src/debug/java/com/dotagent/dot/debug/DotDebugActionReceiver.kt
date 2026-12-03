@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Base64
 import com.dotagent.dot.DotApplication
 import com.dotagent.dot.accessibility.DotAccessibilityService
+import com.dotagent.dot.service.DotForegroundService
 import com.dotagent.dot.network.protocol.ActionRequestData
 import com.dotagent.dot.network.protocol.ActionResultData
 import com.dotagent.dot.network.protocol.DotProtocol
@@ -19,8 +20,22 @@ import java.io.File
 /** Debug-only bridge used by instrumented tests to exercise the executor. */
 class DotDebugActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext as DotApplication
+        if (intent.action == ACTION_CONNECT) {
+            DotForegroundService.start(context)
+            app.runtime.connect()
+            return
+        }
+        if (intent.action == ACTION_SEND) {
+            val text = intent.getStringExtra(EXTRA_TEXT)
+                ?: intent.getStringExtra(EXTRA_TEXT_B64)?.let {
+                    String(Base64.decode(it, Base64.NO_WRAP), Charsets.UTF_8)
+                }
+                ?: return
+            app.runtime.sendMessage(text)
+            return
+        }
         if (intent.action == ACTION_PUSH) {
-            val app = context.applicationContext as DotApplication
             app.runtime.state.onProactivePush(
                 ProactivePushData(
                     messageId = "debug-push-${System.currentTimeMillis()}",
@@ -72,6 +87,10 @@ class DotDebugActionReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION = "com.dotagent.dot.DEBUG_ACTION"
         const val ACTION_PUSH = "com.dotagent.dot.DEBUG_PUSH"
+        const val ACTION_CONNECT = "com.dotagent.dot.DEBUG_CONNECT"
+        const val ACTION_SEND = "com.dotagent.dot.DEBUG_SEND"
         const val EXTRA_ACTION_B64 = "action_b64"
+        const val EXTRA_TEXT = "text"
+        const val EXTRA_TEXT_B64 = "text_b64"
     }
 }

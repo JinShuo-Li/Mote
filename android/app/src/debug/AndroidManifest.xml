@@ -11,6 +11,8 @@
             <intent-filter>
                 <action android:name="com.dotagent.dot.DEBUG_ACTION" />
                 <action android:name="com.dotagent.dot.DEBUG_PUSH" />
+                <action android:name="com.dotagent.dot.DEBUG_CONNECT" />
+                <action android:name="com.dotagent.dot.DEBUG_SEND" />
             </intent-filter>
         </receiver>
     </application>
