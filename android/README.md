@@ -1,0 +1,29 @@
+# Dot Android（第一版）
+
+纯净 Kotlin / Jetpack Compose 客户端，Min SDK 26、Target SDK 35。第一版不包含无障碍服务，不读取屏幕，不申请存储、通讯录、短信、相机、定位或录音权限；收到任何 `action` 都回传 `unsupported`。
+
+## 零 IDE 构建
+
+先安装 JDK 17 与 Android SDK（默认路径 `C:\Android\Sdk`），然后在本目录执行：
+
+```powershell
+$env:JAVA_HOME = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
+$env:ANDROID_HOME = 'C:\Android\Sdk'
+.\gradlew.bat assembleDebug
+```
+
+APK 位于 `app/build/outputs/apk/debug/app-debug.apk`（被 Git 忽略）。`local.properties`、SDK、AVD、APK 均不提交；Gradle Wrapper 是工程可复现构建所需的唯一二进制工具文件。
+
+## 地址与安全
+
+- 模拟器用户指定预设：`ws://10.0.2.2:8000/ws`
+- 当前后端默认端口预设：`ws://10.0.2.2:8787/ws`
+- 树莓派：填写 `ws://<Tailscale-IP>:8787/ws`，生产环境建议使用 `wss://`
+- 令牌使用独立输入框，通过 `Authorization: Bearer` 发送，不拼入 URL，也不写入日志。
+- 为支持 Tailscale IP 与模拟器的 `ws://`，当前允许明文连接；请勿跨不可信网络使用明文模式。
+
+设备 ID 与恢复序号只存储在应用私有 SharedPreferences 中。客户端处理持久消息后才回 `client_ack`，并按服务端会话及 `seq` 去重。未知 UI 动作一律忽略并回传 `unsupported`。
+
+## 协议
+
+唯一事实来源为仓库根目录 `protocol/schema.md`。模型位于 `network/protocol/`，覆盖全部客户端与服务端消息。除最终回复外，界面实时展示 `agent_status`；当前协议没有文本分片消息，不伪造流式字段。停止按钮发送协议定义的 `cancel {reason:"user_stop"}`。

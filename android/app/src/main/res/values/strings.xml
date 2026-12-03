@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dot</string>
+    <string name="service_channel_name">Dot 后台连接</string>
+    <string name="push_channel_name">Dot 主动简报</string>
+</resources>

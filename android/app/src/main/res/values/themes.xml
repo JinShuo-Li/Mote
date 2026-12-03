@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Dot" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#386665</item>
+        <item name="android:navigationBarColor">#F7F5EF</item>
+        <item name="android:statusBarColor">#F7F5EF</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
