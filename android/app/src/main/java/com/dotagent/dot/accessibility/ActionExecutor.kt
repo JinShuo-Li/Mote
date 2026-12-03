@@ -25,7 +25,7 @@ import kotlin.math.abs
  * validated against the latest screen tree before it runs.
  */
 class ActionExecutor(
-    private val service: AccessibilityService,
+    private val service: DotAccessibilityService,
     private val runtime: DotRuntime,
     private val latestTree: () -> UiTreeData?,
     private val feedback: ActionFeedbackOverlay,
@@ -98,9 +98,16 @@ class ActionExecutor(
             }
             if (!result.ok) return failure(request.actionId, result.error ?: "动作执行失败")
 
-            delay(if (action.type == "open_app") 500 else 180)
-            val after = withContext(Dispatchers.Main) { latestTree() }
-            val changed = before.signature() != after?.signature()
+            val timeoutMs = when (action.type) {
+                "open_app" -> 2_500L
+                "swipe" -> 1_200L
+                "input_text" -> 1_000L
+                else -> 800L
+            }
+            val after = withContext(Dispatchers.Main) {
+                service.awaitScreenChange(before.screenId, timeoutMs)
+            } ?: before
+            val changed = before.screenId != after.screenId
             val payload = ActionResultData(
                 actionId = request.actionId,
                 status = "ok",
@@ -237,9 +244,6 @@ class ActionExecutor(
             screenChanged = false,
             uiTree = null,
         )
-
-    private fun UiTreeData.signature(): String =
-        nodes.joinToString("|") { "${it.id}:${it.text}:${it.desc}:${it.center.x},${it.center.y}" }
 
     private data class Result(val ok: Boolean, val error: String?)
 }

@@ -1,23 +1,27 @@
 package com.dotagent.dot.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import com.dotagent.dot.BuildConfig
 import com.dotagent.dot.DotRuntime
-import com.dotagent.dot.network.protocol.DotProtocol
-import java.io.File
 import com.dotagent.dot.dotRuntime
 import com.dotagent.dot.network.LinkState
 import com.dotagent.dot.network.protocol.ActionRequestData
 import com.dotagent.dot.network.protocol.ActionResultData
+import com.dotagent.dot.network.protocol.DotProtocol
 import com.dotagent.dot.network.protocol.UiTreeData
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class DotAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -27,6 +31,10 @@ class DotAccessibilityService : AccessibilityService() {
     private lateinit var executor: ActionExecutor
     private var captureJob: Job? = null
     private var lastTree: UiTreeData? = null
+    private var lastPublishedId: String? = null
+
+    /** Incremented on every relevant accessibility event. */
+    private val screenSignals = MutableStateFlow(0L)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -38,7 +46,12 @@ class DotAccessibilityService : AccessibilityService() {
         runtime.state.addLog("无障碍服务已连接；屏幕感知默认关闭")
         scope.launch {
             runtime.client.status.collect { status ->
-                if (status.state == LinkState.READY) publishLastTree()
+                if (status.state == LinkState.READY) {
+                    // A fresh connection needs the current tree even if the
+                    // content hash matches what we sent before.
+                    lastPublishedId = null
+                    publishLastTree()
+                }
             }
         }
         scheduleCapture(0)
@@ -50,7 +63,10 @@ class DotAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
             AccessibilityEvent.TYPE_VIEW_SCROLLED,
-            -> scheduleCapture()
+            -> {
+                screenSignals.value = screenSignals.value + 1
+                scheduleCapture()
+            }
         }
     }
 
@@ -77,18 +93,43 @@ class DotAccessibilityService : AccessibilityService() {
     fun refreshScreen() {
         captureJob?.cancel()
         scope.launch {
-            delay(150)
+            delay(80)
             captureAndPublish()
         }
     }
 
     fun clearScreen() {
         lastTree = null
+        lastPublishedId = null
     }
 
     suspend fun execute(request: ActionRequestData): ActionResultData = executor.execute(request)
 
     fun latestTree(): UiTreeData? = lastTree
+
+    /**
+     * Wait for the UI to actually settle after an action instead of sleeping a
+     * fixed 180 ms and hoping. Returns the newest tree whose content hash
+     * differs from [previousId], or the current tree on timeout.
+     */
+    suspend fun awaitScreenChange(previousId: String?, timeoutMs: Long): UiTreeData? {
+        delay(120)
+        var latest = captureQuiet()
+        if (latest != null && latest.screenId != previousId) return latest
+
+        val start = screenSignals.value
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val remaining = deadline - SystemClock.uptimeMillis()
+            withTimeoutOrNull(remaining.coerceAtLeast(1)) {
+                screenSignals.first { it != start }
+            }
+            delay(90)
+            latest = captureQuiet() ?: latest
+            if (latest != null && latest.screenId != previousId) return latest
+        }
+        return latest
+    }
 
     /** Debug-only visual smoke test; the real path uses the same overlay methods. */
     fun demoFeedback() {
@@ -108,9 +149,9 @@ class DotAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun captureAndPublish() {
-        if (!runtime.settings.screenContextEnabled) return
-        val tree = collector.capture() ?: return
+    private fun captureQuiet(): UiTreeData? {
+        if (!runtime.settings.screenContextEnabled) return null
+        val tree = collector.capture() ?: return null
         lastTree = tree
         if (BuildConfig.DEBUG) {
             runCatching {
@@ -119,13 +160,19 @@ class DotAccessibilityService : AccessibilityService() {
                 )
             }
         }
+        return tree
+    }
+
+    private fun captureAndPublish() {
+        captureQuiet() ?: return
         publishLastTree()
     }
 
     private fun publishLastTree() {
         val tree = lastTree ?: return
         if (runtime.client.status.value.state != LinkState.READY) return
-        runtime.client.sendUiTree(tree)
+        if (tree.screenId == lastPublishedId) return
+        if (runtime.client.sendUiTree(tree)) lastPublishedId = tree.screenId
     }
 
     companion object {

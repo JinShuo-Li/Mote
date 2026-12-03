@@ -14,6 +14,7 @@ import com.dotagent.dot.network.protocol.NodeCenter
 import com.dotagent.dot.network.protocol.ScreenSize
 import com.dotagent.dot.network.protocol.UiNode
 import com.dotagent.dot.network.protocol.UiTreeData
+import java.security.MessageDigest
 import java.util.ArrayDeque
 
 /**
@@ -54,12 +55,11 @@ class UiTreeCollector(
         val packageName = root.packageName?.toString().orEmpty()
         val appName = resolveAppName(packageName)
         val size = screenSize()
-        val screenId = "scr-${System.currentTimeMillis()}"
         val capturedAt = DotProtocol.utcNow()
 
         if (isSensitive(packageName)) {
             return UiTreeData(
-                screenId = screenId,
+                screenId = contentId(packageName, size, emptyList(), secure = true),
                 capturedAt = capturedAt,
                 app = ForegroundApp(packageName, appName),
                 screen = size,
@@ -129,7 +129,7 @@ class UiTreeCollector(
         }
 
         return UiTreeData(
-            screenId = screenId,
+            screenId = contentId(packageName, size, nodes, secure = false),
             capturedAt = capturedAt,
             app = ForegroundApp(packageName, appName),
             screen = size,
@@ -138,6 +138,39 @@ class UiTreeCollector(
             nodeCount = nodes.size,
             secureWindow = false,
         )
+    }
+
+    /**
+     * Stable content hash. Using a timestamp made every capture look like a new
+     * screen even when nothing changed, which defeated client-side dedupe and
+     * made the server reject in-flight actions for no reason.
+     */
+    private fun contentId(
+        packageName: String,
+        size: ScreenSize,
+        nodes: List<UiNode>,
+        secure: Boolean,
+    ): String {
+        val builder = StringBuilder(1024)
+        builder.append(packageName).append('|')
+            .append(size.width).append('x').append(size.height).append('@')
+            .append(size.rotation).append('|').append(secure).append('|')
+        for (node in nodes) {
+            builder.append(node.id).append(':')
+                .append(node.text).append(':')
+                .append(node.desc).append(':')
+                .append(node.className).append(':')
+                .append(node.clickable).append(':')
+                .append(node.enabled).append(':')
+                .append(node.editable).append(':')
+                .append(node.bounds?.left).append(',')
+                .append(node.bounds?.top).append(',')
+                .append(node.bounds?.right).append(',')
+                .append(node.bounds?.bottom).append('|')
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(builder.toString().toByteArray(Charsets.UTF_8))
+        return "scr-" + digest.joinToString("") { "%02x".format(it) }.take(16)
     }
 
     private fun isInteractive(): Boolean {
