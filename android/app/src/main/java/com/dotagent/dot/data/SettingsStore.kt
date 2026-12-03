@@ -75,8 +75,17 @@ class SettingsStore(context: Context) {
         fun normalizeServerUrl(raw: String): String {
             val value = raw.trim()
             require(value.isNotEmpty()) { "后端地址不能为空" }
-            val parsed = value.toHttpUrlOrNull() ?: throw IllegalArgumentException("地址格式无效")
-            require(parsed.scheme == "ws" || parsed.scheme == "wss") { "仅支持 ws:// 或 wss://" }
+            val secure = when {
+                value.startsWith("ws://", ignoreCase = true) -> false
+                value.startsWith("wss://", ignoreCase = true) -> true
+                else -> throw IllegalArgumentException("仅支持 ws:// 或 wss://")
+            }
+            val httpValue = if (secure) {
+                value.replaceFirst("wss://", "https://", ignoreCase = true)
+            } else {
+                value.replaceFirst("ws://", "http://", ignoreCase = true)
+            }
+            val parsed = httpValue.toHttpUrlOrNull() ?: throw IllegalArgumentException("地址格式无效")
             require(parsed.username.isEmpty() && parsed.password.isEmpty()) { "请勿在地址中写入账号或密码" }
             require(parsed.query == null) { "令牌请填写在独立输入框，不要放入 URL" }
             val normalized = if (parsed.encodedPath == "/") {
@@ -85,7 +94,8 @@ class SettingsStore(context: Context) {
                 require(parsed.encodedPath == "/ws") { "当前后端 WebSocket 路径必须为 /ws" }
                 parsed
             }
-            return normalized.toString()
+            val httpUrl = normalized.toString()
+            return (if (secure) "wss" else "ws") + httpUrl.substring(httpUrl.indexOf("://"))
         }
     }
 }
