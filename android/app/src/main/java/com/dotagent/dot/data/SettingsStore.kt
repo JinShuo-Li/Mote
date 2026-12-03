@@ -1,10 +1,13 @@
 package com.dotagent.dot.data
 
 import android.content.Context
+import android.provider.Settings as AndroidSettings
+import com.dotagent.dot.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.security.MessageDigest
 import java.time.LocalTime
 import java.util.UUID
 
@@ -21,11 +24,17 @@ private const val KEY_QUIET_START = "quiet_start_minutes"
 private const val KEY_QUIET_END = "quiet_end_minutes"
 
 data class ConnectionConfig(
-    val serverUrl: String = SettingsStore.EMULATOR_USER_PRESET,
+    val serverUrl: String = SettingsStore.DEFAULT_SERVER_URL,
     val authToken: String = "",
-)
+) {
+    /** Both fields are needed before an automatic connect makes sense. */
+    val isReadyForConnect: Boolean
+        get() = serverUrl.isNotBlank() && authToken.isNotBlank()
+}
 
 object ServerPresets {
+    /** Whatever this APK was built with, possibly empty for a generic build. */
+    val BUILT_IN: String = SettingsStore.DEFAULT_SERVER_URL
     const val EMULATOR_USER = SettingsStore.EMULATOR_USER_PRESET
     const val EMULATOR_BACKEND_DEFAULT = "ws://10.0.2.2:8787/ws"
     const val TAILSCALE_EXAMPLE = "ws://100.x.y.z:8787/ws"
@@ -56,8 +65,9 @@ data class QuietHours(
 }
 
 class SettingsStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val crypto = CryptoStore(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val crypto = CryptoStore(appContext)
     private val _config = MutableStateFlow(loadConfig())
     val config: StateFlow<ConnectionConfig> = _config.asStateFlow()
 
@@ -67,10 +77,26 @@ class SettingsStore(context: Context) {
 
     val deviceId: String
         get() = prefs.getString(KEY_DEVICE_ID, null) ?: synchronized(this) {
-            prefs.getString(KEY_DEVICE_ID, null) ?: "android-${UUID.randomUUID()}".also {
+            prefs.getString(KEY_DEVICE_ID, null) ?: defaultDeviceId().also {
                 prefs.edit().putString(KEY_DEVICE_ID, it).apply()
             }
         }
+
+    /**
+     * Reinstalling should not create a new device identity: a per-device token
+     * would stop working and server-side history would split. ANDROID_ID is
+     * already scoped to this app's signing key, user and device; only its hash
+     * leaves the process.
+     */
+    private fun defaultDeviceId(): String {
+        val androidId = AndroidSettings.Secure.getString(
+            appContext.contentResolver,
+            AndroidSettings.Secure.ANDROID_ID,
+        )
+        val seed = androidId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        val digest = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray(Charsets.UTF_8))
+        return "android-" + digest.take(8).joinToString("") { "%02x".format(it) }
+    }
 
     var lastReceivedSeq: Long
         get() = prefs.getLong(KEY_LAST_RECEIVED_SEQ, 0L).coerceAtLeast(0L)
@@ -121,8 +147,8 @@ class SettingsStore(context: Context) {
     }
 
     private fun loadConfig(): ConnectionConfig = ConnectionConfig(
-        serverUrl = prefs.getString(KEY_SERVER_URL, SettingsStore.EMULATOR_USER_PRESET)
-            ?: SettingsStore.EMULATOR_USER_PRESET,
+        serverUrl = prefs.getString(KEY_SERVER_URL, null)?.takeIf { it.isNotBlank() }
+            ?: SettingsStore.DEFAULT_SERVER_URL,
         authToken = crypto.open(prefs.getString(KEY_AUTH_TOKEN, "").orEmpty()) ?: "",
     )
 
@@ -134,6 +160,8 @@ class SettingsStore(context: Context) {
     }
 
     companion object {
+        /** Baked in from `dot.defaultServerUrl`; empty for a generic release build. */
+        val DEFAULT_SERVER_URL: String = BuildConfig.DEFAULT_SERVER_URL
         const val EMULATOR_USER_PRESET = "ws://10.0.2.2:8000/ws"
 
         fun normalizeServerUrl(raw: String): String {

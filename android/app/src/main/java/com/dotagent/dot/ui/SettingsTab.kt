@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.dotagent.dot.BuildConfig
 import com.dotagent.dot.DotRuntime
 import com.dotagent.dot.accessibility.DotAccessibilityService
 import com.dotagent.dot.data.QuietHours
@@ -66,6 +68,10 @@ internal fun SettingsTab(runtime: DotRuntime, permissionVersion: Int) {
     val connected = connection.state == LinkState.READY || connection.state == LinkState.CONNECTED
 
     val overlayGranted = remember(permissionVersion) { Settings.canDrawOverlays(context) }
+    val batteryExempt = remember(permissionVersion) {
+        context.getSystemService(PowerManager::class.java)
+            ?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }
     val notificationsGranted = remember(permissionVersion) {
         if (Build.VERSION.SDK_INT < 33) {
             DotNotificationManager(context).canNotify()
@@ -137,6 +143,44 @@ internal fun SettingsTab(runtime: DotRuntime, permissionVersion: Int) {
             }
             Text(
                 "无障碍服务仅在手动开启后工作；不申请存储、通讯录、短信、相机、定位或录音权限。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        SectionCard(
+            title = "后台保活",
+            subtitle = "系统可能在息屏或内存紧张时停止后台连接。",
+        ) {
+            InfoRow("电池优化", if (batteryExempt) "已豁免" else "未豁免", batteryExempt)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    if (batteryExempt) {
+                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    } else {
+                        val request = Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:${context.packageName}"),
+                        )
+                        runCatching { context.startActivity(request) }.onFailure {
+                            context.startActivity(
+                                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                            )
+                        }
+                    }
+                }) { Text(if (batteryExempt) "电池设置" else "申请豁免") }
+                OutlinedButton(onClick = {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${context.packageName}"),
+                        ),
+                    )
+                }) { Text("应用设置") }
+            }
+            Text(
+                "小米 / 华为 / OPPO / vivo 等还需在系统设置中允许「自启动」和「后台运行」；" +
+                    "省电模式与第三方清理软件也可能断开连接。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -248,13 +292,29 @@ internal fun SettingsTab(runtime: DotRuntime, permissionVersion: Int) {
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                 singleLine = true,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { serverUrl = ServerPresets.EMULATOR_USER }) {
-                    Text("模拟器 :8000")
+            if (ServerPresets.BUILT_IN.isNotBlank()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { serverUrl = ServerPresets.BUILT_IN }) {
+                        Text("使用内置地址")
+                    }
                 }
-                FilledTonalButton(onClick = { serverUrl = ServerPresets.EMULATOR_BACKEND_DEFAULT }) {
-                    Text("默认 :8787")
+            }
+            if (BuildConfig.DEBUG) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { serverUrl = ServerPresets.EMULATOR_USER }) {
+                        Text("模拟器 :8000")
+                    }
+                    FilledTonalButton(onClick = { serverUrl = ServerPresets.EMULATOR_BACKEND_DEFAULT }) {
+                        Text("默认 :8787")
+                    }
                 }
+            }
+            if (serverUrl.isBlank()) {
+                Text(
+                    "尚未配置后端地址。真机请填写 ws://<Tailscale-IP>:8787/ws。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             if (localError.isNotBlank()) {
                 Text(localError, color = MaterialTheme.colorScheme.error)
@@ -310,6 +370,28 @@ internal fun SettingsTab(runtime: DotRuntime, permissionVersion: Int) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+        SectionCard(
+            title = "关于",
+            subtitle = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+        ) {
+            Text(
+                "设备 ID",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SelectionContainer {
+                Text(
+                    text = runtime.settings.deviceId,
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Text(
+                "重装同一签名的 APK 后保持不变，用于历史隔离与独立设备令牌。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Spacer(modifier = Modifier.height(12.dp))
     }

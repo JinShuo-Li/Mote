@@ -14,6 +14,31 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+/**
+ * Build-machine settings live outside Git: `local.properties`, an optional
+ * `dot.properties`, a Gradle property or an environment variable. This keeps
+ * the repo generic while a personal APK can ship with a useful default.
+ */
+fun localSetting(key: String): String? {
+    providers.gradleProperty(key).orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    listOf(rootProject.file("local.properties"), rootProject.file("dot.properties")).forEach { file ->
+        if (file.exists()) {
+            val value = Properties().apply { file.inputStream().use { load(it) } }
+                .getProperty(key)?.trim()
+            if (!value.isNullOrEmpty()) return value
+        }
+    }
+    return System.getenv(key.replace('.', '_').uppercase())?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+fun buildConfigString(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+// Release builds default to an empty address so a distributed APK never
+// silently points at the author's machine; pass `-Pdot.defaultServerUrl=...`
+// or set `dot.defaultServerUrl` in local.properties for a personal build.
+val defaultServerUrl = localSetting("dot.defaultServerUrl").orEmpty()
+
 android {
     namespace = "com.dotagent.dot"
     compileSdk = 35
@@ -23,8 +48,8 @@ android {
         applicationId = "com.dotagent.dot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -42,10 +67,18 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField(
+                "String",
+                "DEFAULT_SERVER_URL",
+                buildConfigString(defaultServerUrl.ifEmpty { "ws://10.0.2.2:8000/ws" }),
+            )
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.findByName("release")
+            buildConfigField("String", "DEFAULT_SERVER_URL", buildConfigString(defaultServerUrl))
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

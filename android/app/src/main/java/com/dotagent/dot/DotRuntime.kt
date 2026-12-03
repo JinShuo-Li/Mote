@@ -32,6 +32,8 @@ class DotRuntime(context: Context) {
 
     init {
         scope.launch { client.events.collect { event -> handleEvent(event) } }
+        // Reopening the app should not require pressing "save and connect" again.
+        if (settings.config.value.isReadyForConnect) connect()
     }
 
     fun connect() {
