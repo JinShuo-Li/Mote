@@ -30,7 +30,7 @@ class DotAccessibilityService : AccessibilityService() {
     private lateinit var feedback: ActionFeedbackOverlay
     private lateinit var executor: ActionExecutor
     private var captureJob: Job? = null
-    private var lastTree: UiTreeData? = null
+    @Volatile private var lastTree: UiTreeData? = null
     private var lastPublishedId: String? = null
 
     /** Incremented on every relevant accessibility event. */
