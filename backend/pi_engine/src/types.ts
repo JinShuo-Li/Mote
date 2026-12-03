@@ -3,6 +3,7 @@ export type AgentOrigin = "user_interactive" | "scheduled_routine";
 export interface RunPolicy {
   mobile_ui: boolean;
   read_only: boolean;
+  web: boolean;
   origin: AgentOrigin;
 }
 

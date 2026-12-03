@@ -68,6 +68,7 @@ class PiAgentRuntime(AgentRuntime):
                 "mobile_ui": self.settings.enable_mobile_ui_control,
                 "read_only": origin == "scheduled_routine"
                 and self.settings.scheduler_read_only,
+                "web": self.settings.web_enabled,
                 "origin": origin,
             },
             "bridge_url": self.settings.pi_bridge_url,
@@ -132,6 +133,7 @@ class PiAgentRuntime(AgentRuntime):
             "policy": {
                 "mobile_ui": False,
                 "read_only": self.settings.scheduler_read_only,
+                "web": self.settings.web_enabled,
                 "origin": origin,
             },
             "bridge_url": self.settings.pi_bridge_url,

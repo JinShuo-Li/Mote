@@ -24,11 +24,12 @@ from dot_agent.memory import MemoryStore
 from dot_agent.protocol import ActionSpec
 from dot_agent.risk import RiskLevel, assess_action
 from dot_agent.scheduler import SchedulerError, TaskScheduler
+from dot_agent.web import WebError, WebService
 
 logger = logging.getLogger(__name__)
 
-UI_TOOLS = {"tap", "swipe", "input_text", "back", "home", "open_app"}
-READ_ONLY_TOOLS = {"search_memory", "list_tasks"}
+UI_TOOLS = {"tap_node", "tap", "swipe", "input_text", "back", "home", "open_app"}
+READ_ONLY_TOOLS = {"search_memory", "list_tasks", "web_search", "web_fetch"}
 SIDE_EFFECT_TOOLS = {"remember", "schedule_task", "cancel_task"}
 
 
@@ -44,6 +45,7 @@ class PiToolBridge:
         self.memory = memory
         self.scheduler = scheduler
         self.manager = manager
+        self.web = WebService(settings)
 
     async def handle(self, payload: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -114,6 +116,43 @@ class PiToolBridge:
                 },
             }
 
+        if tool == "web_search":
+            query = str(args.get("query", "")).strip()
+            if not query:
+                return {"ok": False, "error": "web_search requires query"}
+            max_results = args.get("max_results")
+            if not isinstance(max_results, int):
+                max_results = None
+            try:
+                result = await self.web.search(
+                    query,
+                    device_id=device_id,
+                    turn_id=turn_id,
+                    max_results=max_results,
+                )
+            except WebError as exc:
+                return {"ok": False, "error": str(exc)}
+            return {"ok": True, "result": result}
+
+        if tool == "web_fetch":
+            url = str(args.get("url", "")).strip()
+            if not url:
+                return {"ok": False, "error": "web_fetch requires url"}
+            max_chars = args.get("max_chars")
+            if not isinstance(max_chars, int):
+                max_chars = None
+            try:
+                result = await self.web.fetch(
+                    url,
+                    device_id=device_id,
+                    turn_id=turn_id,
+                    user_text=user_text,
+                    max_chars=max_chars,
+                )
+            except WebError as exc:
+                return {"ok": False, "error": str(exc)}
+            return {"ok": True, "result": result}
+
         if tool == "remember":
             key = str(args.get("key", "")).strip()
             value = str(args.get("value", "")).strip()
@@ -177,6 +216,22 @@ class PiToolBridge:
                 "error": "turn expired or superseded; do not execute the old action",
             }
         connection = state.connection
+
+        if tool == "tap_node":
+            node_id = str(args.get("node_id", "")).strip()
+            nodes = state.screen.nodes if state.screen else []
+            node = next((item for item in nodes if item.id == node_id), None)
+            if node is None:
+                return {"ok": False, "error": f"当前屏幕没有节点 {node_id}，请重新读取 ui_tree"}
+            if not node.enabled:
+                return {"ok": False, "error": f"节点 {node_id} 当前不可用（enabled=false）"}
+            args = {
+                "x": node.center.x,
+                "y": node.center.y,
+                "node_id": node.id,
+                "target_text": node.text or node.desc or None,
+            }
+            tool = "tap"
 
         try:
             action = ActionSpec(type=tool, **args)  # type: ignore[arg-type]

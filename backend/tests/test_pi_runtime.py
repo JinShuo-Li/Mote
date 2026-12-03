@@ -81,6 +81,7 @@ async def test_pi_runtime_sends_policy_and_reply(env):
     assert payload["policy"] == {
         "mobile_ui": True,
         "read_only": False,
+        "web": False,
         "origin": "user_interactive",
     }
     assert payload["bridge_token"] == "bridge-token"
@@ -109,6 +110,7 @@ async def test_pi_runtime_routine_is_read_only(env):
     assert payload["policy"] == {
         "mobile_ui": False,
         "read_only": True,
+        "web": False,
         "origin": "scheduled_routine",
     }
     assert "只读模式" in payload["system_prompt"]

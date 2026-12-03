@@ -3,9 +3,16 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgentOrigin, RunPolicy } from "./types.js";
 
 /** Local tools that never execute on the phone. */
-export const READ_ONLY_TOOLS = new Set(["reply", "search_memory", "list_tasks"]);
+export const READ_ONLY_TOOLS = new Set([
+  "reply",
+  "search_memory",
+  "list_tasks",
+  "web_search",
+  "web_fetch",
+]);
 export const SIDE_EFFECT_TOOLS = new Set(["remember", "schedule_task", "cancel_task"]);
 export const UI_TOOLS = new Set([
+  "tap_node",
   "tap",
   "swipe",
   "input_text",
@@ -159,6 +166,37 @@ export function buildTools(
     ),
   ];
 
+  if (policy.web) {
+    tools.push(
+      bridgeTool(
+        bridge,
+        "web_search",
+        "Web Search",
+        "搜索公开网页。适合查询新闻、天气、汇率、实时信息；返回标题、链接和摘要。",
+        objectSchema(
+          {
+            query: { type: "string", description: "搜索关键词" },
+            max_results: { type: "integer", description: "结果数量，默认 5，最多 10" },
+          },
+          ["query"],
+        ),
+      ),
+      bridgeTool(
+        bridge,
+        "web_fetch",
+        "Web Fetch",
+        "抓取一个公开网页并提取正文。只允许本轮用户消息或搜索结果中的链接。",
+        objectSchema(
+          {
+            url: { type: "string", description: "完整 http/https 链接" },
+            max_chars: { type: "integer", description: "正文最大字符数，默认 8000" },
+          },
+          ["url"],
+        ),
+      ),
+    );
+  }
+
   if (!policy.read_only) {
     tools.push(
       bridgeTool(
@@ -201,6 +239,15 @@ export function buildTools(
 
   if (policy.mobile_ui && origin === "user_interactive" && !policy.read_only) {
     tools.push(
+      bridgeTool(
+        bridge,
+        "tap_node",
+        "Tap Node",
+        "按最新 ui_tree 的 node_id 精确点击节点。优先使用本工具，坐标由服务端解析。",
+        objectSchema({ node_id: { type: "string", description: "目标节点 id，例如 n-17" } }, [
+          "node_id",
+        ]),
+      ),
       bridgeTool(
         bridge,
         "tap",

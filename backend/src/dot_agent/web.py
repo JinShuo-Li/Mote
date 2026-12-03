@@ -1,0 +1,396 @@
+"""Read-only web tools: SearXNG search and guarded page fetching.
+
+All requests are made by the Raspberry Pi, never by the phone. The service is
+deliberately small (httpx + the standard library) so it stays friendly to a
+4 GB ARM64 node.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+import re
+import socket
+import time
+from html.parser import HTMLParser
+from typing import Any
+from urllib.parse import urljoin, urlparse
+
+import httpx
+
+from dot_agent.config import Settings
+
+logger = logging.getLogger(__name__)
+
+USER_AGENT = "DotAgent/0.1 (+https://github.com/JinShuo-Li/dot-agent)"
+REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+ALLOWED_CONTENT_TYPES = (
+    "text/html",
+    "application/xhtml+xml",
+    "text/plain",
+    "application/json",
+    "text/markdown",
+)
+TAILSCALE_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+MAX_REDIRECTS = 3
+ALLOWED_URL_TTL_S = 30 * 60
+
+
+class WebError(RuntimeError):
+    """A user-facing web tool failure (never leaks internals)."""
+
+
+class _TextExtractor(HTMLParser):
+    SKIP_TAGS = {"script", "style", "noscript", "svg", "canvas", "iframe"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = 0
+        self._in_title = False
+        self.title_parts: list[str] = []
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        if lower in self.SKIP_TAGS:
+            self._skip_depth += 1
+        elif lower == "title":
+            self._in_title = True
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        return
+
+    def handle_endtag(self, tag: str) -> None:
+        lower = tag.lower()
+        if lower in self.SKIP_TAGS and self._skip_depth:
+            self._skip_depth -= 1
+        elif lower == "title":
+            self._in_title = False
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth:
+            return
+        if self._in_title:
+            self.title_parts.append(data)
+        else:
+            self.parts.append(data)
+
+    @property
+    def title(self) -> str:
+        return re.sub(r"\s+", " ", " ".join(self.title_parts)).strip()
+
+    @property
+    def text(self) -> str:
+        return re.sub(r"\s+", " ", " ".join(self.parts)).strip()
+
+
+def _strip_html(value: str) -> str:
+    parser = _TextExtractor()
+    try:
+        parser.feed(value)
+        parser.close()
+        return parser.text
+    except Exception:
+        return re.sub(r"<[^>]+>", " ", value)
+
+
+def _normalize_url(raw: str) -> str:
+    value = raw.strip()
+    parsed = urlparse(value)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise WebError("只允许抓取 http/https 链接")
+    if parsed.username or parsed.password:
+        raise WebError("链接不能包含账号或密码")
+    if not parsed.hostname:
+        raise WebError("链接缺少主机名")
+    port = parsed.port or (443 if scheme == "https" else 80)
+    if port not in (80, 443):
+        raise WebError("只允许访问 80/443 端口")
+    cleaned = parsed._replace(fragment="")
+    return cleaned.geturl()
+
+
+def _url_host(url: str) -> str:
+    return (urlparse(url).hostname or "").lower()
+
+
+def _urls_in_text(text: str) -> list[str]:
+    found = re.findall(r"https?://[^\s<>\"']+", text)
+    return [item.rstrip(".,;:!?)]}") for item in found]
+
+
+class WebService:
+    def __init__(
+        self,
+        settings: Settings,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.settings = settings
+        self._transport = transport
+        self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._allowed: dict[tuple[str, str], tuple[float, set[str], set[str]]] = {}
+
+    # ------------------------------------------------------------------ security
+    async def _validate_public_target(self, url: str) -> None:
+        if self.settings.web_allow_private:
+            return
+        parsed = urlparse(url)
+        host = parsed.hostname
+        if not host:
+            raise WebError("链接缺少主机名")
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        try:
+            infos = await asyncio.to_thread(
+                socket.getaddrinfo,
+                host,
+                port,
+                type=socket.SOCK_STREAM,
+            )
+        except OSError as exc:
+            raise WebError("无法解析目标域名") from exc
+        for info in infos:
+            address = info[4][0].split("%", 1)[0]
+            try:
+                ip = ipaddress.ip_address(address)
+            except ValueError:
+                continue
+            if ip in TAILSCALE_CGNAT or not ip.is_global:
+                raise WebError("拒绝访问内网、回环或专用地址")
+
+    def _remember_urls(
+        self,
+        device_id: str,
+        turn_id: str,
+        urls: list[str],
+    ) -> None:
+        key = (device_id, turn_id)
+        now = time.monotonic()
+        current = self._allowed.get(key)
+        if current is None or now - current[0] > ALLOWED_URL_TTL_S:
+            current = (now, set(), set())
+        exact, hosts = current[1], current[2]
+        for raw in urls:
+            try:
+                normalized = _normalize_url(raw)
+            except WebError:
+                continue
+            exact.add(normalized)
+            hosts.add(_url_host(normalized))
+        self._allowed[key] = (now, exact, hosts)
+
+    def _is_allowed(self, device_id: str, turn_id: str, url: str) -> bool:
+        current = self._allowed.get((device_id, turn_id))
+        if current is None or time.monotonic() - current[0] > ALLOWED_URL_TTL_S:
+            return False
+        exact, hosts = current[1], current[2]
+        return _normalize_url(url) in exact or _url_host(url) in hosts
+
+    def _client(self) -> httpx.AsyncClient:
+        kwargs: dict[str, Any] = {
+            "timeout": httpx.Timeout(self.settings.web_timeout_s),
+            "headers": {
+                "User-Agent": USER_AGENT,
+                "Accept": "text/html,application/xhtml+xml,text/plain,application/json;q=0.8",
+            },
+            "follow_redirects": False,
+        }
+        if self._transport is not None:
+            kwargs["transport"] = self._transport
+        if self.settings.web_proxy:
+            kwargs["proxy"] = self.settings.web_proxy
+        return httpx.AsyncClient(**kwargs)
+
+    # -------------------------------------------------------------------- search
+    def _search_endpoint(self) -> str:
+        base = self.settings.search_base_url.strip().rstrip("/")
+        if not base:
+            raise WebError("未配置 DOT_SEARCH_BASE_URL")
+        parsed = urlparse(base)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise WebError("搜索服务地址无效")
+        if not base.endswith("/search"):
+            base += "/search"
+        return base
+
+    async def search(
+        self,
+        query: str,
+        *,
+        device_id: str,
+        turn_id: str,
+        max_results: int | None = None,
+    ) -> dict[str, Any]:
+        if not self.settings.web_enabled:
+            raise WebError("联网搜索未启用")
+        if self.settings.search_provider != "searxng":
+            raise WebError("当前只支持自建 SearXNG 搜索")
+        clean_query = " ".join(query.split())[:300]
+        if not clean_query:
+            raise WebError("搜索关键词不能为空")
+        limit = max(1, min(max_results or self.settings.web_max_results, 10))
+
+        cache_key = f"search:{clean_query}:{limit}"
+        cached = self._cached(cache_key)
+        if cached is not None:
+            return cached
+
+        params = {
+            "q": clean_query,
+            "format": "json",
+            "language": "zh-CN",
+            "safesearch": "1",
+            "pageno": "1",
+        }
+        try:
+            async with self._client() as client:
+                response = await client.get(self._search_endpoint(), params=params)
+        except httpx.HTTPError as exc:
+            raise WebError("搜索服务暂时不可用") from exc
+        if response.status_code != 200:
+            raise WebError(f"搜索服务返回 HTTP {response.status_code}")
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise WebError("搜索服务返回了非 JSON 内容，请确认 SearXNG 已开启 json 格式") from exc
+
+        results: list[dict[str, str]] = []
+        for item in payload.get("results") or []:
+            if not isinstance(item, dict):
+                continue
+            url = str(item.get("url") or "").strip()
+            if not url:
+                continue
+            results.append(
+                {
+                    "title": _strip_html(str(item.get("title") or ""))[:200],
+                    "url": url[:2000],
+                    "snippet": _strip_html(str(item.get("content") or ""))[:300],
+                },
+            )
+            if len(results) >= limit:
+                break
+
+        self._remember_urls(device_id, turn_id, [item["url"] for item in results])
+        result = {
+            "query": clean_query,
+            "provider": "searxng",
+            "results": results,
+            "cached": False,
+        }
+        self._store(cache_key, result)
+        return result
+
+    # --------------------------------------------------------------------- fetch
+    async def fetch(
+        self,
+        url: str,
+        *,
+        device_id: str,
+        turn_id: str,
+        user_text: str = "",
+        max_chars: int | None = None,
+    ) -> dict[str, Any]:
+        if not self.settings.web_enabled:
+            raise WebError("联网抓取未启用")
+        self._remember_urls(device_id, turn_id, _urls_in_text(user_text))
+        normalized = _normalize_url(url)
+        if not self._is_allowed(device_id, turn_id, normalized):
+            raise WebError("该链接不在本轮用户消息或搜索结果中，已拒绝抓取")
+        limit = max(500, min(max_chars or self.settings.web_max_chars, 20_000))
+        cache_key = f"fetch:{normalized}:{limit}"
+        cached = self._cached(cache_key)
+        if cached is not None:
+            return cached
+
+        result = await self._fetch_uncached(normalized, limit, device_id, turn_id)
+        self._store(cache_key, result)
+        return result
+
+    async def _fetch_uncached(
+        self,
+        url: str,
+        limit: int,
+        device_id: str,
+        turn_id: str,
+    ) -> dict[str, Any]:
+        current = url
+        initial_host = _url_host(url)
+        for _attempt in range(MAX_REDIRECTS + 1):
+            await self._validate_public_target(current)
+            try:
+                async with self._client() as client, client.stream("GET", current) as response:
+                    if response.status_code in REDIRECT_STATUSES:
+                        location = response.headers.get("location")
+                        if not location:
+                            raise WebError("重定向缺少 Location")
+                        next_url = _normalize_url(urljoin(current, location))
+                        next_host = _url_host(next_url)
+                        if next_host != initial_host and not self._is_allowed(
+                            device_id, turn_id, next_url
+                        ):
+                            raise WebError("拒绝跨站重定向")
+                        current = next_url
+                        continue
+                    if response.status_code >= 400:
+                        raise WebError(f"目标页面返回 HTTP {response.status_code}")
+                    content_type = (response.headers.get("content-type") or "").lower()
+                    if not any(item in content_type for item in ALLOWED_CONTENT_TYPES):
+                        raise WebError("目标页面不是可读取的文本类型")
+                    content_length = response.headers.get("content-length")
+                    if content_length and int(content_length) > self.settings.web_max_bytes:
+                        raise WebError("目标页面超过大小限制")
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in response.aiter_bytes():
+                        total += len(chunk)
+                        if total > self.settings.web_max_bytes:
+                            raise WebError("目标页面超过大小限制")
+                        chunks.append(chunk)
+                    body = b"".join(chunks)
+                    encoding = response.charset_encoding or "utf-8"
+                    try:
+                        text = body.decode(encoding, errors="replace")
+                    except LookupError:
+                        text = body.decode("utf-8", errors="replace")
+                    title = ""
+                    if "html" in content_type:
+                        parser = _TextExtractor()
+                        parser.feed(text)
+                        parser.close()
+                        title = parser.title
+                        text = parser.text
+                    else:
+                        text = re.sub(r"\s+", " ", text).strip()
+                    truncated = len(text) > limit
+                    return {
+                        "url": current,
+                        "title": title[:300],
+                        "text": text[:limit],
+                        "content_type": content_type.split(";", 1)[0],
+                        "truncated": truncated,
+                        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "cached": False,
+                    }
+            except httpx.HTTPError as exc:
+                raise WebError("目标页面抓取失败") from exc
+        raise WebError("重定向次数过多")
+
+    # --------------------------------------------------------------------- cache
+    def _cached(self, key: str) -> dict[str, Any] | None:
+        item = self._cache.get(key)
+        if item is None:
+            return None
+        created, value = item
+        if time.monotonic() - created > self.settings.web_cache_ttl_s:
+            self._cache.pop(key, None)
+            return None
+        copied = dict(value)
+        copied["cached"] = True
+        return copied
+
+    def _store(self, key: str, value: dict[str, Any]) -> None:
+        if len(self._cache) > 100:
+            self._cache.clear()
+        self._cache[key] = (time.monotonic(), dict(value))

@@ -45,6 +45,19 @@ class Settings(BaseSettings):
     approval_timeout_seconds: int = Field(default=60, ge=1, le=3600)
     scheduler_read_only: bool = True
 
+    # Read-only web tools. SearXNG is expected to be self-hosted; the proxy is
+    # configured here on the Pi and never on the Android client.
+    web_enabled: bool = False
+    search_provider: Literal["none", "searxng"] = "searxng"
+    search_base_url: str = "http://127.0.0.1:8888"
+    web_proxy: str = ""
+    web_timeout_s: float = 12.0
+    web_max_bytes: int = Field(default=1_048_576, ge=1024, le=16_777_216)
+    web_max_chars: int = Field(default=8_000, ge=500, le=20_000)
+    web_max_results: int = Field(default=5, ge=1, le=10)
+    web_cache_ttl_s: int = Field(default=900, ge=0, le=86_400)
+    web_allow_private: bool = False
+
     llm_timeout_s: float = 60.0
     llm_max_tokens: int = 2048
     fast_reasoning_effort: str = "low"
