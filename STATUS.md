@@ -80,14 +80,19 @@ APK 的 `uses-permission` 仍只有以下六项：
 - 已在 AVD 手动开启无障碍服务并验证：fixture 页面 `ui_tree` 采集成功，节点包含“搜索/更多/输入框”，密码/安全窗口逻辑已接入；调试动作 `tap` 返回 `ok` 并回传执行后 `ui_tree`。
 - Android instrumented test 已编写（无障碍绑定 + 节点点击），但系统在 instrumentation 环境下不会稳定绑定无障碍服务，因此当前标记为 `@Ignore`，作为手动验收脚本保留。
 - 已分别通过 WSL 临时后端和 Raspberry Pi 后端完成真实认证握手；Pi 端持久消息已处理并 ACK，用户已确认端到端闭环可用。
+- **2026-12-03 真实联调（Pi 后端 + AVD 客户端）**：
+  - 自建 SearXNG 在 Pi Docker 中运行，`/search?format=json` 返回中文结果。
+  - 用户消息“查询杭州天气并用 Markdown 表格和 Python 代码块回答”经 Pi Agent Engine 调用 `web_search`，客户端显示带来源链接的天气表格和代码块。
+  - 屏幕感知上报 fixture 页面 `ui_tree`；模型通过 `tap_node` 点击“搜索”，页面结果从“更多选项”变为“结果：”。
+  - 模型继续执行 `input_text` 输入 `hello` 并点击“搜索”，页面显示“结果：hello”，验证读屏、节点选择、点击和输入闭环。
+  - 客户端与 Pi 的 `agent_status`、持久消息 ACK、悬浮球红色未读状态正常。
 
 ## 4. 当前部署状态
 
-- Raspberry Pi 5 当前运行的是 2026-12-03 上一版本功能代码；**本轮 Markdown、联网工具和 P0 变更尚未部署到 Pi**。
-- `do-agent.service` 为用户级 systemd 服务，此前状态为 `active` 和 `enabled`，linger 已开启。
-- 部署时保留远端 `.env`，未在仓库或日志文档中记录认证令牌。
-- 启用联网工具需要在 Pi 上运行 SearXNG、设置 `DOT_SEARCH_BASE_URL`，并按需配置 `DOT_WEB_PROXY`。
-- 启用 P0 需要在 Pi 配置 `DOT_SCREEN_CONTEXT_ENABLED=true` / `DOT_ENABLE_MOBILE_UI_CONTROL=true`，并同时在手机主界面开启对应开关。
+- Raspberry Pi 5 已部署 2026-12-03 最新代码（commit `89ae9c7` 之后的本轮代码），`do-agent.service` 为 `active`。
+- Pi `.env` 已开启：`DOT_WEB_ENABLED=true`、`DOT_SEARCH_BASE_URL=http://127.0.0.1:8888`、`DOT_SCREEN_CONTEXT_ENABLED=true`、`DOT_ENABLE_MOBILE_UI_CONTROL=true`。
+- 自建 SearXNG 通过 Docker 运行在 `127.0.0.1:8888`，仅绑定回环地址；使用 360 搜索和搜狗引擎（Google/Bing/DuckDuckGo/Baidu 在当前网络下不可用或解析失败）。
+- 部署时保留远端 `.env`；认证令牌已在真实联调后轮换，仓库和文档中不记录令牌。
 - `dot_phone` AVD 用于开发验收，已安装 Debug APK；不用时可关闭，不影响 Pi 服务。
 
 ## 5. 已知限制
@@ -98,15 +103,16 @@ APK 的 `uses-permission` 仍只有以下六项：
 - 密码框文本已清空，但无障碍树仍可能暴露控件存在性；敏感应用 denylist 需要按用户实际使用继续补充。
 - 当前协议没有文本分片消息；回复正文仍以最终 `agent_reply` 呈现，不伪造流式输出。
 - 语音功能依赖设备上可用的系统识别服务及宿主机麦克风转发；Google APIs 镜像不保证所有识别能力均可用。
-- 联网搜索质量与可达性取决于自建 SearXNG 和 Pi 的出网环境；未配置时工具默认关闭。
+- 联网搜索质量与可达性取决于自建 SearXNG 和 Pi 的出网环境；当前仅启用 360 搜索/搜狗，Google/Bing/DuckDuckGo/Baidu 在该网络下不可用。
+- SearXNG 镜像通过 Docker 镜像站拉取；若镜像站失效，需要重新配置镜像或改为源码安装。
 - 网页抓取不执行 JavaScript，复杂前端页面可能只能提取到少量正文。
 - Android 悬浮窗拖拽、通知、语音及审批仍以人工验收为主，自动化 UI 测试矩阵不完整。
 - 从 Windows 工作区经 WSL 执行 Bash 部署脚本时，需要确保脚本使用 LF 行尾。
 
 ## 6. 后续候选工作
 
-1. 将本轮代码部署到 Pi，按需启动 SearXNG，并完成真实联网问答、Markdown 公式和悬浮球联调。
-2. 在真实 Android 设备上验证无障碍绑定、屏幕采集、`tap_node`、输入、滚动、审批和后台存活。
+1. 在真实 Android 手机上验证无障碍绑定、屏幕采集、`tap_node`、输入、滚动、审批和后台存活。
+2. 为 SearXNG 增加健康检查/自动重启和引擎可用性告警；必要时补充代理或更多中文引擎。
 3. 完善 instrumented test：用 debug 广播/文件桥接绕过 instrumentation 的无障碍绑定限制，建立可重复的 AVD 验收脚本。
 4. 增加可配置的应用白名单/黑名单、动作审计日志和“暂停自动化”快捷开关。
 5. 如需文本流式回复，先同步升级 `protocol/schema.md`、后端和 Android，再实现分片与幂等处理。

@@ -128,6 +128,16 @@ search or fetches a page; it only receives the final Markdown reply.
        - json
    ```
 
+   On the Pi, `./scripts/setup_searxng.sh` creates a local Docker instance on
+   `127.0.0.1:8888` with 360 Search/Sogou enabled (useful on networks where
+   Google/Bing/DuckDuckGo are blocked). Override the image if Docker Hub is
+   unreachable:
+
+   ```bash
+   SEARXNG_IMAGE=docker.m.daocloud.io/searxng/searxng:latest \
+       ./scripts/setup_searxng.sh
+   ```
+
 2. Set `DOT_SEARCH_BASE_URL` to that instance. If outbound access needs a
    proxy, set `DOT_WEB_PROXY`; this proxy applies only to web tools, not to
    DeepSeek or the Android WebSocket.
