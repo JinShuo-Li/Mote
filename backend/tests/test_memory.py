@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+import aiosqlite
 import pytest
 
 from dot_agent.memory import MemoryStore, TaskRecord
@@ -99,6 +100,39 @@ async def test_metrics_summary(store):
     assert metrics["success_rate"] == pytest.approx(0.667)
     assert metrics["tokens"] == {"prompt": 30, "completion": 15}
     assert metrics["latency_ms_p95"] >= metrics["latency_ms_avg"]
+
+
+async def test_migrates_old_conversations_table(tmp_path):
+    """The first released schema had no conversation_id; deployment hits this."""
+    path = tmp_path / "old.db"
+    async with aiosqlite.connect(path) as db:
+        await db.executescript(
+            """
+            CREATE TABLE conversations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                mode TEXT,
+                client_msg_id TEXT,
+                created_at TEXT NOT NULL
+            );
+            """
+        )
+        await db.execute(
+            "INSERT INTO conversations (device_id, role, content, created_at) "
+            "VALUES ('dev', 'user', '旧消息', '2026-01-01T00:00:00Z')"
+        )
+        await db.commit()
+
+    store = MemoryStore(path)
+    await store.connect()
+    try:
+        messages = await store.recent_messages("dev")
+        assert [item.content for item in messages] == ["旧消息"]
+        assert await store.conversation_message_count("dev", "default") == 1
+    finally:
+        await store.close()
 
 
 async def test_tasks_crud(store):

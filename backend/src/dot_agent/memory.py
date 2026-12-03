@@ -30,8 +30,6 @@ CREATE TABLE IF NOT EXISTS conversations (
 );
 CREATE INDEX IF NOT EXISTS idx_conversations_device
     ON conversations (device_id, id DESC);
-CREATE INDEX IF NOT EXISTS idx_conversations_conversation
-    ON conversations (device_id, conversation_id, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_client_msg
     ON conversations (device_id, client_msg_id)
     WHERE client_msg_id IS NOT NULL;
