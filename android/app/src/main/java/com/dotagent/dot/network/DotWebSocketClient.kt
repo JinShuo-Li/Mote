@@ -11,6 +11,7 @@ import com.dotagent.dot.network.protocol.ApprovalRequestData
 import com.dotagent.dot.network.protocol.ApprovalResponseData
 import com.dotagent.dot.network.protocol.CancelData
 import com.dotagent.dot.network.protocol.ClientAckData
+import com.dotagent.dot.network.protocol.ClientCapabilities
 import com.dotagent.dot.network.protocol.DotEvent
 import com.dotagent.dot.network.protocol.DotProtocol
 import com.dotagent.dot.network.protocol.HelloData
@@ -273,6 +274,10 @@ class DotWebSocketClient(
             deviceId = settings.deviceId,
             appVersion = appVersion,
             lastReceivedSeq = settings.lastReceivedSeq,
+            capabilities = ClientCapabilities(
+                screenContext = settings.screenContextEnabled,
+                uiActions = settings.uiControlEnabled,
+            ),
         ),
         HelloData.serializer(),
         target,

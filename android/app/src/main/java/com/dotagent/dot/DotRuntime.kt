@@ -1,6 +1,7 @@
 package com.dotagent.dot
 
 import android.content.Context
+import com.dotagent.dot.accessibility.DotAccessibilityService
 import com.dotagent.dot.data.ConnectionConfig
 import com.dotagent.dot.data.SettingsStore
 import com.dotagent.dot.network.DotWebSocketClient
@@ -102,15 +103,24 @@ class DotRuntime(context: Context) {
                 )
                 client.acknowledge(event.seq)
             }
-            is DotEvent.Action -> {
-                state.addLog("安全忽略 UI 动作 ${event.data.action.type}：本版本未启用无障碍或 UI 自动化")
-                client.sendActionResult(
+            is DotEvent.Action -> scope.launch {
+                val accessibility = DotAccessibilityService.instance
+                val result = if (
+                    accessibility != null &&
+                    settings.uiControlEnabled &&
+                    settings.screenContextEnabled
+                ) {
+                    state.addLog("执行已授权 UI 动作 ${event.data.action.type}")
+                    accessibility.execute(event.data)
+                } else {
                     ActionResultData(
                         actionId = event.data.actionId,
                         status = "unsupported",
-                        error = "本版本未声明 AccessibilityService，所有 ui_action 均安全忽略",
-                    ),
-                )
+                        error = "客户端未开启屏幕感知/手机操作，或无障碍服务未连接",
+                    )
+                }
+                state.addLog("UI 动作 ${event.data.actionId} 结果：${result.status}")
+                client.sendActionResult(result)
                 client.acknowledge(event.seq)
             }
             is DotEvent.ApprovalRequest -> {

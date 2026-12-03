@@ -99,7 +99,8 @@ class DotOverlayManager(
             size,
             size,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -421,7 +422,11 @@ class DotOverlayManager(
         root.addView(buttons)
         root.addView(
             TextView(context).apply {
-                text = "安全模式：无无障碍权限，所有手机 UI 动作均忽略"
+                text = if (runtime.settings.screenContextEnabled) {
+                    "屏幕感知已开启；高危动作仍需手机确认"
+                } else {
+                    "屏幕感知未开启；手机 UI 动作会被安全忽略"
+                }
                 textSize = 11f
                 setTextColor(Color.rgb(90, 99, 94))
                 setPadding(0, 8.dp(), 0, 0)

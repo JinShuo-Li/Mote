@@ -30,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.dotagent.dot.accessibility.DotAccessibilityService
 import com.dotagent.dot.data.ServerPresets
 import com.dotagent.dot.dotRuntime
 import com.dotagent.dot.markdown.MarkdownTextView
@@ -102,6 +104,9 @@ private fun MainScreen(permissionVersion: Int) {
     var draft by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf("") }
     var approvalNow by remember { mutableStateOf(Instant.now()) }
+    var screenContext by remember { mutableStateOf(runtime.settings.screenContextEnabled) }
+    var uiControl by remember { mutableStateOf(runtime.settings.uiControlEnabled) }
+    val accessibilityActive = DotAccessibilityService.instance != null
 
     val overlayGranted = remember(permissionVersion) { Settings.canDrawOverlays(context) }
     val notificationsGranted = remember(permissionVersion) {
@@ -148,7 +153,7 @@ private fun MainScreen(permissionVersion: Int) {
     ) {
         Text("Dot", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         Text(
-            "极简安全客户端 · 不读取屏幕、不执行手机 UI 动作",
+            "极简安全客户端 · 屏幕感知与手机操作默认关闭，需手动授权",
             style = MaterialTheme.typography.bodyMedium,
         )
 
@@ -229,7 +234,61 @@ private fun MainScreen(permissionVersion: Int) {
                     }) { Text("停止服务") }
                 }
                 Text(
-                    "安全边界：不声明无障碍、存储、通讯录、短信、相机、定位或录音权限。语音由系统识别应用处理。",
+                    "安全边界：无障碍服务仅在手动开启后工作；不声明存储、通讯录、短信、相机、定位或录音权限。语音由系统识别应用处理。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("屏幕感知与手机操作", style = MaterialTheme.typography.titleMedium)
+                Text("无障碍服务：${if (accessibilityActive) "已连接" else "未连接"}")
+                Button(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }) { Text("打开无障碍设置") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("允许读取屏幕内容")
+                    Switch(
+                        checked = screenContext,
+                        enabled = accessibilityActive,
+                        onCheckedChange = { enabled ->
+                            screenContext = enabled
+                            runtime.settings.screenContextEnabled = enabled
+                            if (enabled) {
+                                DotAccessibilityService.instance?.refreshScreen()
+                            } else {
+                                DotAccessibilityService.instance?.clearScreen()
+                                if (uiControl) {
+                                    uiControl = false
+                                    runtime.settings.uiControlEnabled = false
+                                }
+                            }
+                            runtime.connect()
+                        },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("允许 Dot 操作手机")
+                    Switch(
+                        checked = uiControl,
+                        enabled = accessibilityActive && screenContext,
+                        onCheckedChange = { enabled ->
+                            uiControl = enabled
+                            runtime.settings.uiControlEnabled = enabled
+                            runtime.connect()
+                        },
+                    )
+                }
+                Text(
+                    "默认关闭。开启后仅上报控件文本和位置；密码框与敏感应用内容不会上报。"
+                    + "服务端还需同时开启对应的两个安全开关。",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

@@ -13,6 +13,8 @@ private const val KEY_AUTH_TOKEN = "auth_token"
 private const val KEY_DEVICE_ID = "device_id"
 private const val KEY_LAST_RECEIVED_SEQ = "last_received_seq"
 private const val KEY_SESSION_ID = "session_id"
+private const val KEY_SCREEN_CONTEXT = "screen_context_enabled"
+private const val KEY_UI_CONTROL = "ui_control_enabled"
 
 data class ConnectionConfig(
     val serverUrl: String = SettingsStore.EMULATOR_USER_PRESET,
@@ -44,6 +46,14 @@ class SettingsStore(context: Context) {
     var sessionId: String
         get() = prefs.getString(KEY_SESSION_ID, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_SESSION_ID, value).apply()
+
+    var screenContextEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SCREEN_CONTEXT, false)
+        set(value) = prefs.edit().putBoolean(KEY_SCREEN_CONTEXT, value).apply()
+
+    var uiControlEnabled: Boolean
+        get() = prefs.getBoolean(KEY_UI_CONTROL, false)
+        set(value) = prefs.edit().putBoolean(KEY_UI_CONTROL, value).apply()
 
     fun saveConfig(serverUrl: String, authToken: String): ConnectionConfig {
         val normalized = normalizeServerUrl(serverUrl)

@@ -3,4 +3,5 @@
     <string name="app_name">Dot</string>
     <string name="service_channel_name">Dot 后台连接</string>
     <string name="push_channel_name">Dot 主动简报</string>
+    <string name="accessibility_service_description">允许 Dot 读取当前屏幕的控件文本和位置；只有你在主界面手动开启“屏幕感知”后才会采集，默认不读取。</string>
 </resources>

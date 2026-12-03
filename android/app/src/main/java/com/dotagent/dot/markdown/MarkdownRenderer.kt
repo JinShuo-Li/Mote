@@ -14,6 +14,7 @@ import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.ext.tasklist.TaskListPlugin
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 import io.noties.markwon.linkify.LinkifyPlugin
+import ru.noties.jlatexmath.JLatexMathAndroid
 
 /**
  * Shared Markwon configuration. One instance is reused by every message view
@@ -26,6 +27,7 @@ class MarkdownRenderer private constructor(context: Context) {
     init {
         val density = appContext.resources.displayMetrics.scaledDensity
         val bodyTextSizePx = 15f * density
+        JLatexMathAndroid.init(appContext)
         markwon = Markwon.builder(appContext)
             .usePlugin(MarkwonInlineParserPlugin.create())
             .usePlugin(
@@ -50,13 +52,14 @@ class MarkdownRenderer private constructor(context: Context) {
 
     fun toSpanned(markdown: String): Spanned {
         val normalized = MarkdownNormalizer.normalize(markdown)
-        val rendered = markwon.toMarkdown(normalized)
-        return replaceLinks(rendered)
+        return replaceLinks(markwon.toMarkdown(normalized))
     }
 
     fun render(view: TextView, markdown: String, textColor: Int = Color.rgb(36, 51, 49)) {
         view.setTextColor(textColor)
-        view.text = toSpanned(markdown)
+        // setParsedMarkdown (not TextView.text) is required so plugin lifecycle
+        // hooks run and async LaTeX drawables can attach to this TextView.
+        markwon.setParsedMarkdown(view, toSpanned(markdown))
     }
 
     /** Replace Markwon's URLSpan with a handler that validates the scheme and confirms. */

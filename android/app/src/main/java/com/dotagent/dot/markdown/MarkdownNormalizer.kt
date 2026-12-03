@@ -20,6 +20,8 @@ object MarkdownNormalizer {
         val protected = ArrayList<String>()
         var text = protect(source, fencedCode, protected)
         text = protect(text, inlineCode, protected)
+        // Remote images are not loaded; keep the alt text only.
+        text = Regex("""!\[([^\]]*)]\([^)]*\)""").replace(text, "$1")
 
         // Display math written as \[...\] or a single-line $$...$$.
         text = Regex("""\\\[(.+?)\\\]""", RegexOption.DOT_MATCHES_ALL).replace(text) { match ->

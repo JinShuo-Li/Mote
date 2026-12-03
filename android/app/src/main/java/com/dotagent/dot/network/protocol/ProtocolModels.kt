@@ -56,11 +56,18 @@ data class WireEnvelope(
 )
 
 @Serializable
+data class ClientCapabilities(
+    @SerialName("screen_context") val screenContext: Boolean = false,
+    @SerialName("ui_actions") val uiActions: Boolean = false,
+)
+
+@Serializable
 data class HelloData(
     @SerialName("device_id") val deviceId: String,
     val platform: String = "android",
     @SerialName("app_version") val appVersion: String,
     @SerialName("last_received_seq") val lastReceivedSeq: Long = 0,
+    val capabilities: ClientCapabilities = ClientCapabilities(),
 )
 
 @Serializable
@@ -113,6 +120,7 @@ data class UiNode(
     val enabled: Boolean = true,
     val editable: Boolean = false,
     val focused: Boolean = false,
+    val password: Boolean = false,
     val bounds: NodeBounds? = null,
     val center: NodeCenter,
 )
@@ -126,6 +134,7 @@ data class UiTreeData(
     val nodes: List<UiNode> = emptyList(),
     val truncated: Boolean = false,
     @SerialName("node_count") val nodeCount: Int? = null,
+    @SerialName("secure_window") val secureWindow: Boolean = false,
 )
 
 @Serializable
@@ -176,6 +185,7 @@ data class AgentReplyData(
 @Serializable
 data class ActionSpec(
     val type: String,
+    @SerialName("screen_id") val screenId: String? = null,
     val x: Int? = null,
     val y: Int? = null,
     @SerialName("target_text") val targetText: String? = null,
