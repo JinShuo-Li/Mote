@@ -47,3 +47,10 @@ git push origin main
 
 
 * **Security:** Never commit API keys, Tailscale auth keys, or `.env` files. Ensure `.gitignore` excludes secrets, local SQLite databases (`*.db`), Python `.venv/`, and Android `build/` artifacts.
+
+## 4. Development Status Documentation (Mandatory)
+
+* **`STATUS.md` is the canonical human-readable snapshot of current development status.** It records implemented features, completed verification, deployment state, known limitations, and next milestones.
+* Before finishing any task, review `STATUS.md`. Whenever a task changes user-visible features, protocol behavior, security posture, test/verification results, or deployment state, update `STATUS.md` in the same task with accurate, dated information.
+* Clearly distinguish **implemented**, **verified**, **deployed**, and **planned** work. Never describe planned capabilities as completed, and never use this document as a substitute for `protocol/schema.md` or backend configuration references.
+* Keep the document free of API keys, authentication tokens, `.env` contents, persistent device IDs, and other secrets or personal information.
