@@ -301,6 +301,27 @@ def _add_usage(stats: TurnStats, completion: Any) -> None:
     stats.completion_tokens += int(getattr(usage, "completion_tokens", 0) or 0)
 
 
+def tool_status_text(name: str) -> str:
+    """Human-readable progress label for one tool call."""
+    return {
+        "web_search": "正在搜索网页",
+        "web_fetch": "正在读取网页",
+        "search_memory": "正在回忆历史信息",
+        "remember": "正在记录偏好",
+        "schedule_task": "正在创建定时任务",
+        "list_tasks": "正在查看定时任务",
+        "cancel_task": "正在取消定时任务",
+        "tap_node": "正在定位控件",
+        "tap": "正在点击",
+        "swipe": "正在滑动",
+        "input_text": "正在输入文字",
+        "back": "正在返回",
+        "home": "正在回到桌面",
+        "open_app": "正在打开应用",
+        "reply": "正在整理回复",
+    }.get(name, "正在处理")
+
+
 class AgentRuntime:
     def __init__(
         self,
@@ -562,7 +583,7 @@ class AgentRuntime:
 
             for call in tool_calls:
                 name = call.function.name
-                await self._set_status(connection, "thinking", self._tool_status_text(name))
+                await self._set_status(connection, "thinking", tool_status_text(name))
                 try:
                     args = json.loads(call.function.arguments or "{}")
                     if not isinstance(args, dict):
@@ -640,26 +661,6 @@ class AgentRuntime:
             conversation_id=conversation_id,
         )
         return choice, reason
-
-    @staticmethod
-    def _tool_status_text(name: str) -> str:
-        return {
-            "web_search": "正在搜索网页",
-            "web_fetch": "正在读取网页",
-            "search_memory": "正在回忆历史信息",
-            "remember": "正在记录偏好",
-            "schedule_task": "正在创建定时任务",
-            "list_tasks": "正在查看定时任务",
-            "cancel_task": "正在取消定时任务",
-            "tap_node": "正在定位控件",
-            "tap": "正在点击",
-            "swipe": "正在滑动",
-            "input_text": "正在输入文字",
-            "back": "正在返回",
-            "home": "正在回到桌面",
-            "open_app": "正在打开应用",
-            "reply": "正在整理回复",
-        }.get(name, "正在处理")
 
     # ------------------------------------------------------------------- tool calls
     async def _execute_tool(

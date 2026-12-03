@@ -53,6 +53,7 @@ export async function runAgent(request: RunRequest): Promise<RunResult> {
     origin: request.policy.origin,
     userText: request.user_text,
     timeoutMs: request.timeout_ms ?? 120_000,
+    statusUrl: request.status_url,
   });
 
   let replyText = "";
@@ -97,6 +98,11 @@ export async function runAgent(request: RunRequest): Promise<RunResult> {
       if (text) lastAssistantText = text;
     } else if (event.type === "tool_execution_start") {
       toolCalls += 1;
+      const name =
+        (event as { toolName?: string; tool_call?: { name?: string } }).toolName ??
+        (event as { tool_call?: { name?: string } }).tool_call?.name ??
+        "";
+      if (name) void bridge.status(name);
     }
   });
 

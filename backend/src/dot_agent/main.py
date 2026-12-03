@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 
 from dot_agent import __version__
-from dot_agent.agent import AgentOrigin, AgentRuntime
+from dot_agent.agent import AgentOrigin, AgentRuntime, tool_status_text
 from dot_agent.auth import auth_required, bearer_token, device_for_token
 from dot_agent.config import Settings, get_settings
 from dot_agent.connection import ConnectionManager
@@ -284,6 +284,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not pi_token or not secrets.compare_digest(token, pi_token):
             raise HTTPException(status_code=403, detail="forbidden")
         return await pi_bridge.handle(payload)
+
+    @app.post("/internal/pi/status")
+    async def pi_status(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+        """Progress pings from the Node engine (tool start), shown on the phone."""
+        token = request.headers.get("x-pi-engine-token", "")
+        if not pi_token or not secrets.compare_digest(token, pi_token):
+            raise HTTPException(status_code=403, detail="forbidden")
+        device_id = str(payload.get("device_id", ""))
+        turn_id = str(payload.get("turn_id", ""))
+        tool = str(payload.get("tool", ""))
+        state = manager.devices.get(device_id)
+        if state is not None and state.connection is not None and state.current_turn_id == turn_id:
+            try:
+                await state.connection.send_transient(
+                    "agent_status",
+                    {"state": "thinking", "detail": tool_status_text(tool)},
+                )
+            except Exception:
+                logger.debug("pi status forward failed", exc_info=True)
+        return {"ok": True}
 
     @app.websocket(settings.ws_path)
     async def websocket_endpoint(websocket: WebSocket) -> None:

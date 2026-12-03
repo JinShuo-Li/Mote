@@ -28,6 +28,7 @@ export interface RunRequest {
   policy: RunPolicy;
   bridge_url: string;
   bridge_token: string;
+  status_url?: string;
   timeout_ms?: number;
 }
 

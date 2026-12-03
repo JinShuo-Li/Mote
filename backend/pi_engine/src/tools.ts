@@ -22,10 +22,33 @@ export interface BridgeContext {
   origin: RunPolicy["origin"];
   userText: string;
   timeoutMs: number;
+  statusUrl?: string;
 }
 
 export class PiBridge {
   constructor(private readonly context: BridgeContext) {}
+
+  /** Best-effort progress ping shown as `agent_status` on the phone. */
+  async status(tool: string): Promise<void> {
+    if (!this.context.statusUrl) return;
+    try {
+      await fetch(this.context.statusUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Pi-Engine-Token": this.context.token,
+        },
+        body: JSON.stringify({
+          device_id: this.context.deviceId,
+          turn_id: this.context.turnId,
+          tool,
+        }),
+        signal: AbortSignal.timeout(3000),
+      });
+    } catch {
+      // Progress is cosmetic; never fail a run because a ping was dropped.
+    }
+  }
 
   async call(tool: string, args: Record<string, unknown>): Promise<unknown> {
     const response = await fetch(this.context.url, {

@@ -79,6 +79,7 @@ class PiAgentRuntime(AgentRuntime):
             },
             "bridge_url": self.settings.pi_bridge_url,
             "bridge_token": self.pi.token,
+            "status_url": self.settings.pi_bridge_url.rsplit("/", 1)[0] + "/status",
             "timeout_ms": int(self.settings.pi_engine_request_timeout_s * 1000),
         }
         try:
@@ -161,6 +162,7 @@ class PiAgentRuntime(AgentRuntime):
             },
             "bridge_url": self.settings.pi_bridge_url,
             "bridge_token": self.pi.token,
+            "status_url": self.settings.pi_bridge_url.rsplit("/", 1)[0] + "/status",
             "timeout_ms": int(self.settings.pi_engine_request_timeout_s * 1000),
         }
         try:

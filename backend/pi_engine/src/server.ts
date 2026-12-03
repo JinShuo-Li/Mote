@@ -69,6 +69,9 @@ function validateRunRequest(value: unknown): RunRequest {
   if (request.mode !== "fast" && request.mode !== "reasoning") {
     throw new Error("mode must be fast or reasoning");
   }
+  if (request.status_url !== undefined && typeof request.status_url !== "string") {
+    throw new Error("status_url must be a string");
+  }
   const policy = request.policy;
   if (!policy || typeof policy !== "object") throw new Error("policy is required");
   if (typeof policy.mobile_ui !== "boolean" || typeof policy.read_only !== "boolean") {
