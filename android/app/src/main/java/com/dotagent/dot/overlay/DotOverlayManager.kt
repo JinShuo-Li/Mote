@@ -8,8 +8,11 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.provider.Settings
@@ -20,9 +23,9 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import android.widget.Button
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -54,9 +57,8 @@ class DotOverlayManager(
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var panelScope: CoroutineScope? = null
-    private var dotView: FrameLayout? = null
+    private var dotView: DotShapeView? = null
     private var dotParams: WindowManager.LayoutParams? = null
-    private var dotBackground: GradientDrawable? = null
     private var dotAnimator: ObjectAnimator? = null
     private var snapAnimator: ValueAnimator? = null
     private var colorAnimator: ValueAnimator? = null
@@ -79,38 +81,18 @@ class DotOverlayManager(
         }
         if (dotView != null) return
         val size = fullSize()
-        val background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(currentDotColor)
-            setStroke(2.dp(), Color.argb(170, 255, 255, 255))
-        }
-        val center = View(service).apply {
-            setBackground(
-                GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.rgb(247, 245, 239))
-                },
-            )
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        val view = FrameLayout(service).apply {
-            this.background = background
-            elevation = 8.dp().toFloat()
+        val view = DotShapeView(service).apply {
+            setDotColor(currentDotColor)
+            setDockRight(true)
+            setMorph(0f)
             contentDescription = "Dot，待命。拖动调整位置，点击展开面板。"
-            addView(
-                center,
-                FrameLayout.LayoutParams(10.dp(), 10.dp(), Gravity.CENTER),
-            )
-            pivotX = 0f
-            pivotY = size / 2f
-            scaleX = miniSize().toFloat() / size
-            scaleY = miniSize().toFloat() / size
         }
         val params = WindowManager.LayoutParams(
             size,
             size,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -122,12 +104,81 @@ class DotOverlayManager(
             windowManager.addView(view, params)
             dotView = view
             dotParams = params
-            dotBackground = background
             docked = true
             dockRight = true
             updateDotState(runtime.state.visualState.value)
         } catch (error: SecurityException) {
             runtime.state.addLog("悬浮球创建失败：${error.message ?: "权限不足"}")
+        }
+    }
+
+    /** Morphs between a slim vertical edge tab and the full circular Dot. */
+    private inner class DotShapeView(context: android.content.Context) : View(context) {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            setShadowLayer(7.dp().toFloat(), 0f, 2.dp().toFloat(), Color.argb(45, 0, 0, 0))
+        }
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.6f * resources.displayMetrics.density
+            color = Color.argb(150, 255, 255, 255)
+        }
+        private val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.rgb(247, 245, 239)
+        }
+        private var color = currentDotColor
+        private var morph = 0f
+        private var rightSide = true
+
+        init {
+            setLayerType(LAYER_TYPE_SOFTWARE, null)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+        fun setDotColor(value: Int) {
+            color = value
+            fill.color = value
+            invalidate()
+        }
+
+        fun setMorph(value: Float) {
+            morph = value.coerceIn(0f, 1f)
+            invalidate()
+        }
+
+        fun isExpanded(): Boolean = morph > 0.5f
+
+        fun setDockRight(value: Boolean) {
+            rightSide = value
+            flushPivot()
+            invalidate()
+        }
+
+        private fun flushPivot() {
+            pivotX = if (rightSide) 0f else width.toFloat()
+            pivotY = height / 2f
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            flushPivot()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val tabWidth = 12.dp().toFloat()
+            val tabHeight = 54.dp().toFloat()
+            val orb = fullSize().toFloat()
+            val shapeWidth = tabWidth + (orb - tabWidth) * morph
+            val shapeHeight = tabHeight + (orb - tabHeight) * morph
+            val left = if (rightSide) 0f else width - shapeWidth
+            val rect = RectF(left, (height - shapeHeight) / 2f, left + shapeWidth, 0f)
+            rect.bottom = rect.top + shapeHeight
+            val radius = shapeWidth / 2f
+            canvas.drawRoundRect(rect, radius, radius, fill)
+            canvas.drawRoundRect(rect, radius, radius, stroke)
+            val dotRadius = (2.8f + 2.6f * morph) * resources.displayMetrics.density
+            canvas.drawCircle(rect.centerX(), rect.centerY(), dotRadius, accent)
         }
     }
 
@@ -196,8 +247,7 @@ class DotOverlayManager(
     private fun expandForTouch(view: View) {
         val params = dotParams ?: return
         val size = fullSize()
-        view.scaleX = 1f
-        view.scaleY = 1f
+        (view as? DotShapeView)?.setMorph(1f)
         params.x = if (dockRight) {
             (service.resources.displayMetrics.widthPixels - size - 12.dp()).coerceAtLeast(0)
         } else {
@@ -213,19 +263,18 @@ class DotOverlayManager(
         dockRight = params.x + view.width / 2 >= width / 2
         val targetX = dockedX(view.width, dockRight)
         docked = true
-        view.pivotX = if (dockRight) 0f else view.width.toFloat()
-        view.pivotY = view.height / 2f
+        val shape = view as? DotShapeView
+        shape?.setDockRight(dockRight)
         snapAnimator?.cancel()
-        val targetScale = miniSize().toFloat() / view.width
-        val startScale = view.scaleX
+        val startMorph = shape?.let { if (it.isExpanded()) 1f else 0f } ?: 1f
         val startX = params.x
         snapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 220
+            duration = 240
+            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
             addUpdateListener { animator ->
                 if (view.isAttachedToWindow) {
                     val fraction = animator.animatedValue as Float
-                    view.scaleX = startScale + (targetScale - startScale) * fraction
-                    view.scaleY = view.scaleX
+                    shape?.setMorph(startMorph + (0f - startMorph) * fraction)
                     params.x = (startX + (targetX - startX) * fraction).roundToInt()
                     windowManager.updateViewLayout(view, params)
                 }
@@ -234,16 +283,16 @@ class DotOverlayManager(
         }
     }
 
-    private fun miniSize(): Int = 28.dp()
+    private fun tabWidth(): Int = 12.dp()
 
     private fun fullSize(): Int = 58.dp()
 
     private fun dockedX(viewWidth: Int, right: Boolean): Int {
         val width = service.resources.displayMetrics.widthPixels
         return if (right) {
-            (width - miniSize() - 8.dp()).coerceAtLeast(0)
+            (width - tabWidth() - 8.dp()).coerceAtLeast(0)
         } else {
-            -(viewWidth - miniSize() - 8.dp()).coerceAtMost(0)
+            -(viewWidth - tabWidth() - 8.dp()).coerceAtMost(0)
         }
     }
 
@@ -318,38 +367,36 @@ class DotOverlayManager(
         } else {
             12.dp()
         }
-        view.pivotX = if (dockRight) 0f else view.width.toFloat()
-        view.pivotY = view.height / 2f
-        animateWindow(view, 1f, targetX, 220)
+        (view as? DotShapeView)?.setDockRight(dockRight)
+        animateWindow(view, 1f, targetX, 240)
         docked = false
     }
 
     private suspend fun dockIn(view: View) {
-        val targetScale = miniSize().toFloat() / view.width
-        view.pivotX = if (dockRight) 0f else view.width.toFloat()
-        view.pivotY = view.height / 2f
-        animateWindow(view, targetScale, dockedX(view.width, dockRight), 180)
+        (view as? DotShapeView)?.setDockRight(dockRight)
+        animateWindow(view, 0f, dockedX(view.width, dockRight), 240)
         docked = true
     }
 
     private suspend fun animateWindow(
         view: View,
-        targetScale: Float,
+        targetMorph: Float,
         targetX: Int,
         duration: Long,
     ) {
         val params = dotParams ?: return
+        val shape = view as? DotShapeView
         suspendCancellableCoroutine { continuation ->
             snapAnimator?.cancel()
-            val startScale = view.scaleX
+            val startMorph = shape?.let { if (it.isExpanded()) 1f else 0f } ?: targetMorph
             val startX = params.x
             val animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 this.duration = duration
+                interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
                 addUpdateListener { value ->
                     if (view.isAttachedToWindow) {
                         val fraction = value.animatedValue as Float
-                        view.scaleX = startScale + (targetScale - startScale) * fraction
-                        view.scaleY = view.scaleX
+                        shape?.setMorph(startMorph + (targetMorph - startMorph) * fraction)
                         params.x = (startX + (targetX - startX) * fraction).roundToInt()
                         windowManager.updateViewLayout(view, params)
                     }
@@ -369,7 +416,6 @@ class DotOverlayManager(
     }
 
     private suspend fun animateColorTo(target: Int) {
-        val background = dotBackground ?: return
         if (currentDotColor == target) return
         suspendCancellableCoroutine { continuation ->
             colorAnimator?.cancel()
@@ -378,12 +424,13 @@ class DotOverlayManager(
                 addUpdateListener { value ->
                     val color = value.animatedValue as Int
                     currentDotColor = color
-                    background.setColor(color)
+                    dotView?.setDotColor(color)
                 }
                 addListener(
                     object : AnimatorListenerAdapter() {
                         override fun onAnimationEnd(animation: android.animation.Animator) {
                             currentDotColor = target
+                            dotView?.setDotColor(target)
                             if (continuation.isActive) continuation.resume(Unit)
                         }
                     },
@@ -729,7 +776,6 @@ class DotOverlayManager(
         dotView?.let(::removeViewSafely)
         dotView = null
         dotParams = null
-        dotBackground = null
         scope.cancel()
     }
 
