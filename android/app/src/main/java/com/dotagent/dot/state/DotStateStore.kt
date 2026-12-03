@@ -1,6 +1,7 @@
 package com.dotagent.dot.state
 
 import com.dotagent.dot.data.HistoryStore
+import com.dotagent.dot.network.HistoryConversation
 import com.dotagent.dot.network.protocol.AgentStatusData
 import com.dotagent.dot.network.protocol.ApprovalRequestData
 import com.dotagent.dot.network.protocol.ProactivePushData
@@ -78,6 +79,19 @@ class DotStateStore(private val history: HistoryStore? = null) {
     private val _approval = MutableStateFlow<ApprovalUiState?>(null)
     val approval: StateFlow<ApprovalUiState?> = _approval.asStateFlow()
 
+    private val _remoteConversations = MutableStateFlow<List<HistoryConversation>>(emptyList())
+    val remoteConversations: StateFlow<List<HistoryConversation>> = _remoteConversations.asStateFlow()
+
+    private val _historyLoading = MutableStateFlow(false)
+    val historyLoading: StateFlow<Boolean> = _historyLoading.asStateFlow()
+
+    private val _diagnostics = MutableStateFlow("")
+    val diagnostics: StateFlow<String> = _diagnostics.asStateFlow()
+
+    fun setDiagnostics(text: String) {
+        _diagnostics.value = text.take(4000)
+    }
+
     fun addMessage(message: ChatMessage) {
         val stamped = message.copy(
             conversationId = message.conversationId.ifBlank { _activeConversationId.value },
@@ -88,16 +102,38 @@ class DotStateStore(private val history: HistoryStore? = null) {
         history?.save(_messages.value)
     }
 
+    /** Merge server-side transcript into the local one (idempotent by id). */
+    fun mergeMessages(incoming: List<ChatMessage>) {
+        if (incoming.isEmpty()) return
+        _messages.update { current ->
+            val merged = LinkedHashMap<String, ChatMessage>()
+            current.forEach { merged[it.id] = it }
+            incoming.forEach { merged[it.id] = it }
+            merged.values.sortedBy { it.timestamp }.takeLast(300)
+        }
+        history?.save(_messages.value)
+    }
+
+    fun setRemoteConversations(conversations: List<HistoryConversation>) {
+        _remoteConversations.value = conversations
+    }
+
+    fun setHistoryLoading(loading: Boolean) {
+        _historyLoading.value = loading
+    }
+
+    fun hasConversation(conversationId: String): Boolean =
+        _messages.value.any { it.conversationId == conversationId }
+
     fun startNewChat() {
         _activeConversationId.value = newConversationId()
         history?.activeConversationId = _activeConversationId.value
     }
 
     fun selectConversation(conversationId: String) {
-        if (_messages.value.any { it.conversationId == conversationId }) {
-            _activeConversationId.value = conversationId
-            history?.activeConversationId = conversationId
-        }
+        if (conversationId.isBlank()) return
+        _activeConversationId.value = conversationId
+        history?.activeConversationId = conversationId
     }
 
     fun clearHistory() {
@@ -128,7 +164,15 @@ class DotStateStore(private val history: HistoryStore? = null) {
 
     fun onProactivePush(push: ProactivePushData) {
         _latestPush.value = push
-        addMessage(ChatMessage(id = push.messageId, text = push.text, fromUser = false, detail = push.title))
+        addMessage(
+            ChatMessage(
+                id = push.messageId,
+                text = push.text,
+                fromUser = false,
+                detail = push.title,
+                conversationId = push.conversationId,
+            ),
+        )
         markUnread()
     }
 

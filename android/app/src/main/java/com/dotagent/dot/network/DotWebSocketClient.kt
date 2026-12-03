@@ -65,6 +65,7 @@ data class ConnectionStatus(
 class DotWebSocketClient(
     private val settings: SettingsStore,
     private val appVersion: String,
+    private val conversationId: () -> String = { "" },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val httpClient = OkHttpClient.Builder()
@@ -111,6 +112,15 @@ class DotWebSocketClient(
         socket?.close(1000, "user disconnected")
         socket = null
         _status.value = ConnectionStatus()
+    }
+
+    /** Retry immediately after the OS reports a new network (skip backoff). */
+    fun retryNow() {
+        if (manuallyStopped.get()) return
+        if (reconnectJob?.isActive != true) return
+        reconnectJob?.cancel()
+        reconnectAttempts.set(0)
+        openSocket(generation.get())
     }
 
     private fun openSocket(ticket: Int) {
@@ -278,6 +288,7 @@ class DotWebSocketClient(
                 screenContext = settings.screenContextEnabled,
                 uiActions = settings.uiControlEnabled,
             ),
+            conversationId = conversationId().ifBlank { null },
         ),
         HelloData.serializer(),
         target,
@@ -291,7 +302,12 @@ class DotWebSocketClient(
         val clientMessageId = DotProtocol.newClientMessageId()
         val sent = send(
             MessageTypes.USER_MESSAGE,
-            UserMessageData(cleanText, inputMode, clientMessageId),
+            UserMessageData(
+                text = cleanText,
+                inputMode = inputMode,
+                clientMessageId = clientMessageId,
+                conversationId = conversationId().ifBlank { null },
+            ),
             UserMessageData.serializer(),
         )
         return clientMessageId.takeIf { sent }

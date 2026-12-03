@@ -6,6 +6,7 @@ import com.dotagent.dot.data.ConnectionConfig
 import com.dotagent.dot.data.HistoryStore
 import com.dotagent.dot.data.SettingsStore
 import com.dotagent.dot.network.DotWebSocketClient
+import com.dotagent.dot.network.HistoryApi
 import com.dotagent.dot.network.protocol.ActionResultData
 import com.dotagent.dot.network.protocol.DotEvent
 import com.dotagent.dot.state.ApprovalPhase
@@ -20,7 +21,12 @@ import kotlinx.coroutines.launch
 class DotRuntime(context: Context) {
     val settings = SettingsStore(context)
     val state = DotStateStore(HistoryStore(context))
-    val client = DotWebSocketClient(settings, BuildConfig.VERSION_NAME)
+    val client = DotWebSocketClient(
+        settings,
+        BuildConfig.VERSION_NAME,
+        conversationId = { state.activeConversationId.value },
+    )
+    private val historyApi = HistoryApi(settings)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -59,6 +65,48 @@ class DotRuntime(context: Context) {
         val sent = client.sendCancel()
         state.addLog(if (sent) "已发送停止当前任务请求" else "停止请求发送失败：尚未连接")
         return sent
+    }
+
+    fun syncHistory() {
+        scope.launch {
+            state.setHistoryLoading(true)
+            runCatching { historyApi.conversations() }
+                .onSuccess { state.setRemoteConversations(it) }
+                .onFailure { state.addLog("历史列表加载失败：${it.message ?: "未知错误"}") }
+            state.setHistoryLoading(false)
+        }
+    }
+
+    fun openConversation(conversationId: String) {
+        state.selectConversation(conversationId)
+        if (state.hasConversation(conversationId)) return
+        scope.launch {
+            state.setHistoryLoading(true)
+            runCatching { historyApi.messages(conversationId) }
+                .onSuccess { state.mergeMessages(it) }
+                .onFailure { state.addLog("历史加载失败：${it.message ?: "未知错误"}") }
+            state.setHistoryLoading(false)
+        }
+    }
+
+    fun clearHistory() {
+        state.clearHistory()
+        scope.launch {
+            if (historyApi.deleteAll()) {
+                state.setRemoteConversations(emptyList())
+                state.addLog("已清空本机与服务端历史")
+            } else {
+                state.addLog("本机历史已清空；服务端历史删除失败，请检查连接")
+            }
+        }
+    }
+
+    fun refreshDiagnostics() {
+        scope.launch {
+            runCatching { historyApi.statusJson() }
+                .onSuccess { state.setDiagnostics(it) }
+                .onFailure { state.setDiagnostics("状态获取失败：${it.message ?: "未知错误"}") }
+        }
     }
 
     fun respondToApproval(approved: Boolean): Boolean {
@@ -100,6 +148,7 @@ class DotRuntime(context: Context) {
                         text = event.data.text,
                         fromUser = false,
                         detail = "${event.data.mode} · ${event.data.finishReason}",
+                        conversationId = event.data.conversationId,
                     ),
                 )
                 client.acknowledge(event.seq)

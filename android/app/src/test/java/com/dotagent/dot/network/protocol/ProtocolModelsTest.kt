@@ -12,7 +12,7 @@ class ProtocolModelsTest {
     fun userMessageMatchesBackendFieldNames() {
         val raw = DotProtocol.encode(
             MessageTypes.USER_MESSAGE,
-            UserMessageData("你好", "voice", "local-1"),
+            UserMessageData("你好", "voice", "local-1", conversationId = "conv-1"),
             UserMessageData.serializer(),
             id = "c-test",
         )
@@ -23,7 +23,20 @@ class ProtocolModelsTest {
         val data = frame.getValue("data").jsonObject
         assertEquals("voice", data.getValue("input_mode").jsonPrimitive.content)
         assertEquals("local-1", data.getValue("client_msg_id").jsonPrimitive.content)
+        assertEquals("conv-1", data.getValue("conversation_id").jsonPrimitive.content)
         assertFalse(data.containsKey("foreground_app"))
+    }
+
+    @Test
+    fun replyWithoutConversationFallsBackToDefault() {
+        val raw = """
+            {
+              "v": 1, "type": "agent_reply", "id": "s-1", "seq": 3,
+              "data": {"message_id": "msg-1", "text": "好的", "mode": "fast"}
+            }
+        """.trimIndent()
+        val reply = DotProtocol.decodeData<AgentReplyData>(DotProtocol.decodeEnvelope(raw))
+        assertEquals("default", reply.conversationId)
     }
 
     @Test

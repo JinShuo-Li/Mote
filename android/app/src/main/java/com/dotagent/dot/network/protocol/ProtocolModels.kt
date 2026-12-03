@@ -68,6 +68,7 @@ data class HelloData(
     @SerialName("app_version") val appVersion: String,
     @SerialName("last_received_seq") val lastReceivedSeq: Long = 0,
     val capabilities: ClientCapabilities = ClientCapabilities(),
+    @SerialName("conversation_id") val conversationId: String? = null,
 )
 
 @Serializable
@@ -82,6 +83,7 @@ data class UserMessageData(
     @SerialName("input_mode") val inputMode: String,
     @SerialName("client_msg_id") val clientMessageId: String,
     @SerialName("foreground_app") val foregroundApp: ForegroundApp? = null,
+    @SerialName("conversation_id") val conversationId: String? = null,
 )
 
 @Serializable
@@ -176,6 +178,7 @@ data class ServerHelloData(
 @Serializable
 data class AgentReplyData(
     @SerialName("message_id") val messageId: String,
+    @SerialName("conversation_id") val conversationId: String = "default",
     @SerialName("reply_to") val replyTo: String? = null,
     val text: String,
     val mode: String = "fast",
@@ -233,6 +236,7 @@ data class ApprovalExpiredData(
 @Serializable
 data class ProactivePushData(
     @SerialName("message_id") val messageId: String,
+    @SerialName("conversation_id") val conversationId: String = "briefings",
     @SerialName("task_id") val taskId: String? = null,
     val kind: String = "briefing",
     val title: String = "",
