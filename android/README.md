@@ -14,13 +14,32 @@ $env:ANDROID_HOME = 'C:\Android\Sdk'
 
 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`（被 Git 忽略）。`local.properties`、SDK、AVD、APK 均不提交；Gradle Wrapper 是工程可复现构建所需的唯一二进制工具文件。
 
-发布构建启用 R8 与资源压缩。复制 `keystore.properties.example` 为 `keystore.properties` 并填入本机密钥库信息后执行 `.\gradlew.bat assembleRelease`；该文件与密钥库均被 Git 忽略，缺失时仍可构建未签名包。
+发布构建启用 R8 与资源压缩，并从本机 `keystore.properties` 读取签名信息（参考 `keystore.properties.example`）。密钥库与口令均在 Git 之外：
+
+```powershell
+$env:JAVA_HOME = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
+.\gradlew.bat testDebugUnitTest assembleRelease
+```
+
+未配置密钥库时仍能构建，但产物是未签名包，不能直接安装。已经签名的包换签名后必须卸载旧包再装。
+
+## 默认后端地址（构建期）
+
+发布包**不会内置认证令牌**。默认后端地址可在构建时注入，优先级为 Gradle 属性 → `local.properties` / `dot.properties` → 环境变量：
+
+```powershell
+.\gradlew.bat assembleRelease "-Pdot.defaultServerUrl=ws://<Tailscale-IP>:8787/ws"
+# 或写入 android/local.properties：
+# dot.defaultServerUrl=ws://<Tailscale-IP>:8787/ws
+```
+
+未注入时发布包默认为空，首次打开需手动填写；Debug 包未注入时回退到模拟器地址 `ws://10.0.2.2:8000/ws`。个人构建不应把地址提交进仓库。
 
 ## 地址与安全
 
-- 模拟器用户指定预设：`ws://10.0.2.2:8000/ws`
-- 当前后端默认端口预设：`ws://10.0.2.2:8787/ws`
-- 树莓派：填写 `ws://<Tailscale-IP>:8787/ws`，生产环境建议使用 `wss://`
+- 模拟器用户指定预设：`ws://10.0.2.2:8000/ws`（仅 Debug 包显示）
+- 后端默认端口预设：`ws://10.0.2.2:8787/ws`（仅 Debug 包显示）
+- 树莓派：填写 `ws://<Tailscale-IP>:8787/ws`，生产环境建议使用 `wss://`；发布包可在构建时通过 `dot.defaultServerUrl` 预填
 - 令牌使用独立输入框，通过 `Authorization: Bearer` 发送，不拼入 URL，也不写入日志。
 - 为支持 Tailscale IP 与模拟器的 `ws://`，当前允许明文连接；请勿跨不可信网络使用明文模式。
 
@@ -45,6 +64,28 @@ APK 位于 `app/build/outputs/apk/debug/app-debug.apk`（被 Git 忽略）。`lo
 - 网络恢复：注册默认网络回调，切换 Wi‑Fi/蜂窝后立即重连，不等待指数退避。
 
 首次使用先打开主界面，按提示授予悬浮窗和通知权限，再启动常驻服务。点击“停止 / 打断”发送 `cancel`，服务端取消当前 Agent 任务并作废挂起审批。
+
+## 真机安装
+
+发布包路径为 `app/build/outputs/apk/release/app-release.apk`，包名 `com.dotagent.dot`，最低 Android 8.0（API 26）。
+
+- **USB**：手机开启开发者选项与 USB 调试，连接电脑后执行：
+
+  ```powershell
+  & 'C:\Android\Sdk\platform-tools\adb.exe' install -r '.\app\build\outputs\apk\release\app-release.apk'
+  & 'C:\Android\Sdk\platform-tools\adb.exe' shell am start -n 'com.dotagent.dot/.ui.MainActivity'
+  ```
+
+  如果手机上装过 Debug 包，需先 `adb uninstall com.dotagent.dot`，否则会因签名不同安装失败。
+- **无线/文件传输**：把 APK 复制到手机可访问的位置（聊天软件、网盘、Tailscale 传输均可），用文件管理器或浏览器打开安装；首次需允许“安装未知应用”。
+
+首次打开后按设置页顺序操作：
+
+1. 确认“WebSocket 地址”为 `ws://<Tailscale-IP>:8787/ws`（发布包可在构建时预填）。
+2. 在 Pi 的 `~/dot-agent/backend/.env` 中读取 `DOT_AUTH_TOKEN`，填入“设备令牌”；令牌以 Keystore 加密保存，不会写入日志。
+3. 授予悬浮窗和通知权限；Android 13 及以上会弹出通知权限请求。
+4. 在“后台保活”中申请忽略电池优化；国产 ROM 还需在系统设置中允许自启动和后台运行。
+5. 启动常驻服务；需要读屏/操作手机时，再到系统“无障碍”中开启 Dot，并回到 App 打开对应开关。
 
 ## 模拟器安装与启动
 

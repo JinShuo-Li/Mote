@@ -167,6 +167,8 @@ npm run check && npm test
 
 cd ../../android
 ./gradlew.bat testDebugUnitTest assembleDebug
+# Signed installable package (needs keystore.properties):
+./gradlew.bat assembleRelease "-Pdot.defaultServerUrl=ws://<tailscale-ip>:8787/ws"
 ```
 
 The backend suite covers protocol validation, conversation isolation, history auth, token binding, risk classification/approval interception, SQLite + FTS5, metrics, reconnect/replay, scheduler CRUD, the ReAct loop with both approved and denied actions, and FastAPI WebSocket handshakes. The Pi engine tests cover the Python-owned tool manifest and policy defense in depth.

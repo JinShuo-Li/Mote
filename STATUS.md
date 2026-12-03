@@ -5,7 +5,7 @@
 
 ## 1. 当前里程碑
 
-**第一版安全闭环已部署。本轮完成对话上下文隔离与历史回填、事件驱动的屏幕等待、设备级令牌、Keystore 加密、可观测性、免打扰与发布构建加固，并已部署到 Raspberry Pi（`engine=pi`，systemd 加固生效）。部署过程中发现并修复了旧数据库缺少 `conversation_id` 列的迁移缺陷；真机长期稳定性验收仍未完成。**
+**第一版安全闭环已部署。本轮完成对话上下文隔离与历史回填、事件驱动的屏幕等待、设备级令牌、Keystore 加密、可观测性、免打扰与发布构建加固，并已部署到 Raspberry Pi（`engine=pi`，systemd 加固生效）。部署过程中发现并修复了旧数据库缺少 `conversation_id` 列的迁移缺陷。现已产出 0.3.0 签名发布包：构建参数注入默认后端地址、设备 ID 跨重装稳定、启动自动重连、电池优化入口，并在 AVD 上以发布包连通 Pi 完成真实一轮对话；真机验收仍待执行。**
 
 当前链路为：
 
@@ -84,10 +84,14 @@ Android 悬浮球 / 主界面
 - 所有 UI 动作在客户端未开启或无无障碍服务时安全忽略并回传 `unsupported`。
 - 界面文件已拆分：`MainActivity` 只保留外壳，对话、历史、设置、通用组件分别成文件。
 - 发布构建启用 R8 与资源压缩，签名从本机 `keystore.properties` 读取（文件已 gitignore）。
+- **发布包可配置**：`dot.defaultServerUrl` 通过 Gradle 属性、`local.properties` 或环境变量注入；未注入的发布包默认为空地址，不会误连作者机器；Debug 包仍预填模拟器地址。
+- **设备 ID 跨重装稳定**：首次启动由 `ANDROID_ID` 的 SHA-256 前 8 字节派生（同签名、同用户、同设备）；重装不会产生新身份，独立设备令牌与历史不中断。
+- **启动自动重连**：地址与令牌都已保存时，进程启动即连接，无需再次点“保存并连接”。
+- **真机保活入口**：设置页显示电池优化状态，可申请忽略电池优化或跳转应用设置；同时提示国产 ROM 的自启动/后台限制。
 
 ### 安全边界
 
-APK 的 `uses-permission` 仍只有以下六项：
+APK 的 `uses-permission` 仍只有以下七项：
 
 - `INTERNET`
 - `ACCESS_NETWORK_STATE`
@@ -95,6 +99,7 @@ APK 的 `uses-permission` 仍只有以下六项：
 - `FOREGROUND_SERVICE_DATA_SYNC`
 - `POST_NOTIFICATIONS`
 - `SYSTEM_ALERT_WINDOW`
+- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`（仅用于调起系统的电池优化豁免确认，不读取其他应用信息）
 
 无障碍服务通过 `BIND_ACCESSIBILITY_SERVICE` 特殊访问授权，不是普通 `uses-permission`；默认关闭，必须由用户在系统设置中手动开启，并在主界面打开屏幕感知/手机操作开关。不包含存储、通讯录、短信、相机、定位或录音权限。API 密钥、认证令牌、`.env`、数据库、SDK、AVD、APK 和签名文件不进入 Git；令牌与本地历史以 Keystore 加密保存。
 
@@ -103,6 +108,12 @@ APK 的 `uses-permission` 仍只有以下六项：
 - 后端：**88 项测试通过**，`ruff check` 与 `ruff format --check` 通过。
 - Pi 引擎：`npm run check` 通过，3 项 Node 测试通过（工具清单构建、`reply` 终止、策略防御）。
 - Android：**30 项 JVM 测试通过**；`assembleDebug` 与 `assembleRelease`（R8 + 资源压缩）均成功。
+- **2026-12-03 发布包验证（0.3.0，已签名）**：
+  - `apksigner verify` 通过，签名证书为本地 RSA-4096（证书 SHA-256 前缀 `acf5a8bf…`），`versionCode=3`、`versionName=0.3.0`、`minSdk=26`、`targetSdk=35`。
+  - 在 Pixel 7 / Android 35 AVD 上卸载 Debug 包后安装签名发布包，冷启动正常，设置页“后台保活”“关于”“内置地址”正常显示。
+  - 发布包通过 Tailscale 直连 Pi：Bearer 握手成功，状态从“未连接”变为“已连接”；发送真实消息后收到 Agent 回复（`fast` 模型），证明 R8 压缩后的网络、序列化和 UI 链路可用。
+  - 强制停止进程后重新打开 App，未点“保存并连接”即自动恢复连接，验证配置持久化与自动重连。
+  - 设置页显示稳定设备 ID（`android-` + 16 位十六进制摘要），电池优化状态与申请入口可正常调起系统页面。
 - **2026-12-03 实际部署验证（Pi）**：
   - 旧库自动迁移成功：`conversations.conversation_id` 已添加，原有 51 条消息归入 `default`；`conversation_summaries`、`turn_metrics` 建表成功。
   - systemd 加固生效：`ProtectSystem=strict`、`ProtectHome=read-only`、`ReadWritePaths=.../data`、`RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`。
@@ -136,11 +147,12 @@ APK 的 `uses-permission` 仍只有以下六项：
 - 自建 SearXNG 通过 Docker 运行在 `127.0.0.1:8888`，仅绑定回环地址。当前 sogou 引擎因 SearXNG 版本不兼容崩溃、360 返回空，搜索自动走 Bing RSS 回退；若要恢复 SearXNG，需要升级镜像或修复引擎配置。
 - `DOT_HISTORY_RETENTION_DAYS` 未设置（默认 0，永久保留）。
 - 认证令牌不在仓库和文档中记录；部署验证只读取必要字段。
-- `dot_phone` AVD 用于开发验收，已安装 Debug APK；不用时可关闭，不影响 Pi 服务。
+- `dot_phone` AVD 用于开发验收；当前安装的是签名发布包，不用时可关闭，不影响 Pi 服务。
+- 0.3.0 发布包由本机密钥库签名，密钥库与口令只保存在 `android/dot-release.jks` 与 `android/keystore.properties`（均已 gitignore）；丢失后无法覆盖升级，只能卸载重装。
 
 ## 5. 已知限制
 
-- 本轮改动已在 Pi 部署并通过握手、迁移和一轮真实 Agent 验证；P0 仍缺真实 Android 设备的长期后台存活、锁屏、网络切换和长时间重连验证。
+- 本轮改动已在 Pi 部署并通过握手、迁移和一轮真实 Agent 验证；0.3.0 发布包也已在 AVD 上连通 Pi。P0 仍缺真实 Android 设备的长期后台存活、锁屏、网络切换和长时间重连验证。
 - SearXNG 当前引擎不可用（sogou 版本不兼容、360 空结果），搜索依赖 Bing RSS 回退；Bing 的可达性同样取决于 Pi 的出网环境。
 - 无障碍服务是高权限特殊访问；不同厂商 ROM 可能限制后台或无障碍绑定，需要真机逐一确认。
 - instrumented test 受系统限制默认跳过，当前以 AVD 手动验收为主。
@@ -149,7 +161,8 @@ APK 的 `uses-permission` 仍只有以下六项：
 - 上下文摘要为后台尽力而为，失败时静默回退到最近 12 条消息；摘要不参与计费展示。
 - Pi 引擎目前不回报 token 用量，`/status` 中的 token 统计对 Pi 路径为 0；延迟、步数和成功率正常记录。
 - 设备级令牌需要手动写入 `.env`；共享令牌模式下没有设备间隔离。
-- 发布 APK 默认未签名，需自行创建 `android/keystore.properties` 与密钥库。
+- 发布包的默认后端地址来自构建机参数；未注入时为空白，需要首次手动填写。认证令牌不会写入 APK，只能在设置页输入。
+- 发布 APK 使用本机密钥库签名；更换签名或卸载重装会丢失本机历史（服务端历史仍可按设备 ID 回填）。
 - 历史记录会同时保存在本机与服务端；`DOT_HISTORY_RETENTION_DAYS` 默认 0（永久保留），需要用户主动配置。
 - 屏幕内操作已优先使用 fast 模型，但端到端延迟仍受模型 API、网络和每一步动作回传影响，尚未做到“即时”。
 - 语音功能依赖设备上可用的系统识别服务及宿主机麦克风转发；Google APIs 镜像不保证所有识别能力均可用。
@@ -160,7 +173,7 @@ APK 的 `uses-permission` 仍只有以下六项：
 
 ## 6. 后续候选工作
 
-1. 在真实 Android 手机上完成无障碍、屏幕采集、点按/输入/滚动、审批、免打扰和后台存活验收。
+1. 在真实 Android 手机上安装 0.3.0 签名包，完成无障碍、屏幕采集、点按/输入/滚动、审批、免打扰和后台存活验收。
 2. 升级 SearXNG 镜像或修复 sogou/360 引擎，恢复自建搜索；保留 Bing RSS 作为回退。
 3. 如需 token 级流式回复，先升级 `protocol/schema.md`，加入带 `message_id`/`seq` 的 `agent_reply_delta` 并实现幂等处理。
 4. 为 SearXNG 增加健康检查/自动重启和引擎可用性告警。
