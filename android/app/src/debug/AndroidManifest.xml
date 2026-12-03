@@ -13,6 +13,7 @@
                 <action android:name="com.dotagent.dot.DEBUG_PUSH" />
                 <action android:name="com.dotagent.dot.DEBUG_CONNECT" />
                 <action android:name="com.dotagent.dot.DEBUG_SEND" />
+                <action android:name="com.dotagent.dot.DEBUG_FEEDBACK" />
             </intent-filter>
         </receiver>
     </application>

@@ -23,6 +23,7 @@ class DotAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var runtime: DotRuntime
     private lateinit var collector: UiTreeCollector
+    private lateinit var feedback: ActionFeedbackOverlay
     private lateinit var executor: ActionExecutor
     private var captureJob: Job? = null
     private var lastTree: UiTreeData? = null
@@ -31,7 +32,8 @@ class DotAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         runtime = dotRuntime
         collector = UiTreeCollector(this)
-        executor = ActionExecutor(this, runtime) { lastTree }
+        feedback = ActionFeedbackOverlay(this)
+        executor = ActionExecutor(this, runtime, { lastTree }, feedback)
         instance = this
         runtime.state.addLog("无障碍服务已连接；屏幕感知默认关闭")
         scope.launch {
@@ -57,6 +59,7 @@ class DotAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         captureJob?.cancel()
+        if (::feedback.isInitialized) feedback.destroy()
         scope.cancel()
         super.onDestroy()
     }
@@ -86,6 +89,24 @@ class DotAccessibilityService : AccessibilityService() {
     suspend fun execute(request: ActionRequestData): ActionResultData = executor.execute(request)
 
     fun latestTree(): UiTreeData? = lastTree
+
+    /** Debug-only visual smoke test; the real path uses the same overlay methods. */
+    fun demoFeedback() {
+        val metrics = resources.displayMetrics
+        feedback.beginAction()
+        feedback.showTap(metrics.widthPixels / 2, metrics.heightPixels / 2)
+        feedback.showSwipe(
+            metrics.widthPixels / 4,
+            metrics.heightPixels * 2 / 3,
+            metrics.widthPixels * 3 / 4,
+            metrics.heightPixels * 2 / 3,
+            650,
+        )
+        scope.launch {
+            delay(1_600)
+            feedback.endAction()
+        }
+    }
 
     private fun captureAndPublish() {
         if (!runtime.settings.screenContextEnabled) return

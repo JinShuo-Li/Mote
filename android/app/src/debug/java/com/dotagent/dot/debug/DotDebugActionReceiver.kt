@@ -35,6 +35,10 @@ class DotDebugActionReceiver : BroadcastReceiver() {
             app.runtime.sendMessage(text)
             return
         }
+        if (intent.action == ACTION_FEEDBACK) {
+            DotAccessibilityService.instance?.demoFeedback()
+            return
+        }
         if (intent.action == ACTION_PUSH) {
             app.runtime.state.onProactivePush(
                 ProactivePushData(
@@ -89,6 +93,7 @@ class DotDebugActionReceiver : BroadcastReceiver() {
         const val ACTION_PUSH = "com.dotagent.dot.DEBUG_PUSH"
         const val ACTION_CONNECT = "com.dotagent.dot.DEBUG_CONNECT"
         const val ACTION_SEND = "com.dotagent.dot.DEBUG_SEND"
+        const val ACTION_FEEDBACK = "com.dotagent.dot.DEBUG_FEEDBACK"
         const val EXTRA_ACTION_B64 = "action_b64"
         const val EXTRA_TEXT = "text"
         const val EXTRA_TEXT_B64 = "text_b64"

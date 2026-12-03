@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
@@ -77,30 +78,39 @@ class DotOverlayManager(
             return
         }
         if (dotView != null) return
-        val size = 58.dp()
+        val size = fullSize()
         val background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(currentDotColor)
-            setStroke(2.dp(), Color.argb(180, 255, 255, 255))
+            setStroke(2.dp(), Color.argb(170, 255, 255, 255))
         }
-        val center = TextView(service).apply {
-            text = "●"
-            textSize = 17f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(247, 245, 239))
+        val center = View(service).apply {
+            setBackground(
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.rgb(247, 245, 239))
+                },
+            )
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         val view = FrameLayout(service).apply {
             this.background = background
+            elevation = 8.dp().toFloat()
             contentDescription = "Dot，待命。拖动调整位置，点击展开面板。"
-            addView(center, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(
+                center,
+                FrameLayout.LayoutParams(10.dp(), 10.dp(), Gravity.CENTER),
+            )
+            pivotX = 0f
+            pivotY = size / 2f
+            scaleX = miniSize().toFloat() / size
+            scaleY = miniSize().toFloat() / size
         }
         val params = WindowManager.LayoutParams(
             size,
             size,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -127,6 +137,7 @@ class DotOverlayManager(
         private var touchX = 0f
         private var touchY = 0f
         private var moved = false
+        private var velocityTracker: VelocityTracker? = null
         private val touchSlop = ViewConfiguration.get(service).scaledTouchSlop
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
@@ -141,9 +152,12 @@ class DotOverlayManager(
                     touchX = event.rawX
                     touchY = event.rawY
                     moved = false
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    velocityTracker?.addMovement(event)
                     val dx = event.rawX - touchX
                     val dy = event.rawY - touchY
                     if (abs(dx) > touchSlop || abs(dy) > touchSlop) moved = true
@@ -156,10 +170,21 @@ class DotOverlayManager(
                     return true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) snapToEdge(view) else showPanel()
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    val velocityX = velocityTracker?.xVelocity ?: 0f
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+                    if (moved) {
+                        if (abs(velocityX) > 700f) dockRight = velocityX > 0
+                        snapToEdge(view)
+                    } else {
+                        showPanel()
+                    }
                     return true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    velocityTracker?.recycle()
+                    velocityTracker = null
                     snapToEdge(view)
                     return true
                 }
@@ -170,9 +195,11 @@ class DotOverlayManager(
 
     private fun expandForTouch(view: View) {
         val params = dotParams ?: return
-        val width = service.resources.displayMetrics.widthPixels
+        val size = fullSize()
+        view.scaleX = 1f
+        view.scaleY = 1f
         params.x = if (dockRight) {
-            (width - view.width - 12.dp()).coerceAtLeast(0)
+            (service.resources.displayMetrics.widthPixels - size - 12.dp()).coerceAtLeast(0)
         } else {
             12.dp()
         }
@@ -186,12 +213,20 @@ class DotOverlayManager(
         dockRight = params.x + view.width / 2 >= width / 2
         val targetX = dockedX(view.width, dockRight)
         docked = true
+        view.pivotX = if (dockRight) 0f else view.width.toFloat()
+        view.pivotY = view.height / 2f
         snapAnimator?.cancel()
-        snapAnimator = ValueAnimator.ofInt(params.x, targetX).apply {
+        val targetScale = miniSize().toFloat() / view.width
+        val startScale = view.scaleX
+        val startX = params.x
+        snapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 220
             addUpdateListener { animator ->
                 if (view.isAttachedToWindow) {
-                    params.x = animator.animatedValue as Int
+                    val fraction = animator.animatedValue as Float
+                    view.scaleX = startScale + (targetScale - startScale) * fraction
+                    view.scaleY = view.scaleX
+                    params.x = (startX + (targetX - startX) * fraction).roundToInt()
                     windowManager.updateViewLayout(view, params)
                 }
             }
@@ -199,22 +234,26 @@ class DotOverlayManager(
         }
     }
 
+    private fun miniSize(): Int = 28.dp()
+
+    private fun fullSize(): Int = 58.dp()
+
     private fun dockedX(viewWidth: Int, right: Boolean): Int {
         val width = service.resources.displayMetrics.widthPixels
-        val peek = 22.dp()
         return if (right) {
-            (width - peek).coerceAtLeast(0)
+            (width - miniSize() - 8.dp()).coerceAtLeast(0)
         } else {
-            -(viewWidth - peek).coerceAtMost(0)
+            -(viewWidth - miniSize() - 8.dp()).coerceAtMost(0)
         }
     }
 
     private fun constrainToScreen(params: WindowManager.LayoutParams, view: View) {
         val metrics = service.resources.displayMetrics
-        val peek = 22.dp()
-        val minX = -(view.width - peek).coerceAtMost(0)
-        val maxX = (metrics.widthPixels - peek).coerceAtLeast(0)
-        params.x = params.x.coerceIn(minX, maxX)
+        val margin = 8.dp()
+        params.x = params.x.coerceIn(
+            margin,
+            (metrics.widthPixels - view.width - margin).coerceAtLeast(margin),
+        )
         params.y = params.y.coerceIn(0, (metrics.heightPixels - view.height).coerceAtLeast(0))
     }
 
@@ -274,30 +313,44 @@ class DotOverlayManager(
     }
 
     private suspend fun popOut(view: View) {
-        val width = service.resources.displayMetrics.widthPixels
-        val target = if (dockRight) {
-            (width - view.width - 12.dp()).coerceAtLeast(0)
+        val targetX = if (dockRight) {
+            (service.resources.displayMetrics.widthPixels - view.width - 12.dp()).coerceAtLeast(0)
         } else {
             12.dp()
         }
-        animateX(view, target, 220)
+        view.pivotX = if (dockRight) 0f else view.width.toFloat()
+        view.pivotY = view.height / 2f
+        animateWindow(view, 1f, targetX, 220)
         docked = false
     }
 
     private suspend fun dockIn(view: View) {
-        animateX(view, dockedX(view.width, dockRight), 180)
+        val targetScale = miniSize().toFloat() / view.width
+        view.pivotX = if (dockRight) 0f else view.width.toFloat()
+        view.pivotY = view.height / 2f
+        animateWindow(view, targetScale, dockedX(view.width, dockRight), 180)
         docked = true
     }
 
-    private suspend fun animateX(view: View, target: Int, duration: Long) {
+    private suspend fun animateWindow(
+        view: View,
+        targetScale: Float,
+        targetX: Int,
+        duration: Long,
+    ) {
         val params = dotParams ?: return
         suspendCancellableCoroutine { continuation ->
             snapAnimator?.cancel()
-            val animator = ValueAnimator.ofInt(params.x, target).apply {
+            val startScale = view.scaleX
+            val startX = params.x
+            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 this.duration = duration
                 addUpdateListener { value ->
                     if (view.isAttachedToWindow) {
-                        params.x = value.animatedValue as Int
+                        val fraction = value.animatedValue as Float
+                        view.scaleX = startScale + (targetScale - startScale) * fraction
+                        view.scaleY = view.scaleX
+                        params.x = (startX + (targetX - startX) * fraction).roundToInt()
                         windowManager.updateViewLayout(view, params)
                     }
                 }
@@ -344,8 +397,9 @@ class DotOverlayManager(
 
     private fun pulse(view: View) {
         pulseAnimator?.cancel()
-        val scaleX = ObjectAnimator.ofFloat(view, View.SCALE_X, 1f, 1.12f, 1f)
-        val scaleY = ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f, 1.12f, 1f)
+        val base = view.scaleX.coerceAtLeast(0.01f)
+        val scaleX = ObjectAnimator.ofFloat(view, View.SCALE_X, base, base * 1.12f, base)
+        val scaleY = ObjectAnimator.ofFloat(view, View.SCALE_Y, base, base * 1.12f, base)
         pulseAnimator = AnimatorSet().apply {
             playTogether(scaleX, scaleY)
             duration = 260
@@ -361,46 +415,72 @@ class DotOverlayManager(
         runtime.state.setPanelVisible(true)
         dotView?.visibility = View.GONE
         val context = service
+        val cream = Color.rgb(255, 253, 248)
+        val ink = Color.rgb(32, 40, 38)
+        val muted = Color.rgb(92, 99, 95)
+        val teal = Color.rgb(47, 111, 106)
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18.dp(), 14.dp(), 18.dp(), 18.dp())
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(247, 245, 239))
-                cornerRadius = 24.dp().toFloat()
-                setStroke(1.dp(), Color.rgb(214, 218, 211))
-            }
-            elevation = 12.dp().toFloat()
+            setPadding(20.dp(), 10.dp(), 20.dp(), 16.dp())
+            background = roundedBackground(cream, 28, Color.rgb(224, 220, 210), 1)
+            elevation = 18.dp().toFloat()
         }
+        root.addView(
+            View(context).apply { background = roundedBackground(Color.rgb(216, 213, 204), 2) },
+            LinearLayout.LayoutParams(38.dp(), 4.dp()).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = 10.dp()
+            },
+        )
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(context).apply {
             text = "Dot"
-            textSize = 23f
+            textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(36, 51, 49))
+            setTextColor(ink)
         }
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(panelButton("关闭").apply { setOnClickListener { hidePanel() } })
+        val status = TextView(context).apply {
+            textSize = 11f
+            setTextColor(teal)
+            setPadding(10.dp(), 5.dp(), 10.dp(), 5.dp())
+            background = roundedBackground(Color.rgb(220, 235, 231), 20)
+        }
+        header.addView(status)
+        header.addView(
+            panelButton("关闭", primary = false).apply {
+                setOnClickListener { hidePanel() }
+                setPadding(12.dp(), 8.dp(), 12.dp(), 8.dp())
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginStart = 8.dp() },
+        )
         root.addView(header)
 
-        val status = TextView(context).apply {
-            textSize = 13f
-            setTextColor(Color.rgb(73, 87, 83))
-            setPadding(0, 4.dp(), 0, 10.dp())
+        val messageList = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 8.dp(), 0, 8.dp())
         }
-        root.addView(status)
-
-        val messageList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(context).apply { addView(messageList) }
+        val scroll = ScrollView(context).apply {
+            addView(messageList)
+            isFillViewport = true
+        }
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val input = EditText(context).apply {
-            hint = "输入指令，或使用系统语音识别"
+            hint = "告诉 Dot 你想做什么…"
             textSize = 15f
             minLines = 2
             maxLines = 4
+            setTextColor(ink)
+            setHintTextColor(muted)
+            setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp())
+            background = roundedBackground(Color.rgb(247, 245, 239), 18, Color.rgb(216, 213, 204), 1)
             setRawInputType(
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                     InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
@@ -408,11 +488,17 @@ class DotOverlayManager(
             setText(runtime.state.voiceDraft.value)
             setSelection(text.length)
         }
-        root.addView(input)
+        root.addView(
+            input,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = 10.dp() },
+        )
 
-        val send = panelButton("发送")
-        val voice = panelButton("语音")
-        val stop = panelButton("停止")
+        val send = panelButton("发送", primary = true)
+        val voice = panelButton("语音", primary = false)
+        val stop = panelButton("停止", primary = false)
         val buttons = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(send, weightedButtonParams())
@@ -423,13 +509,13 @@ class DotOverlayManager(
         root.addView(
             TextView(context).apply {
                 text = if (runtime.settings.screenContextEnabled) {
-                    "屏幕感知已开启；高危动作仍需手机确认"
+                    "屏幕感知已开启 · 高危动作仍需手机确认"
                 } else {
-                    "屏幕感知未开启；手机 UI 动作会被安全忽略"
+                    "屏幕感知未开启 · 手机 UI 动作会被安全忽略"
                 }
                 textSize = 11f
-                setTextColor(Color.rgb(90, 99, 94))
-                setPadding(0, 8.dp(), 0, 0)
+                setTextColor(muted)
+                setPadding(2.dp(), 10.dp(), 0, 0)
             },
         )
 
@@ -480,8 +566,21 @@ class DotOverlayManager(
         currentScope.launch {
             combine(runtime.client.status, runtime.state.agentStatus) { link, agent ->
                 Triple(link, agent.state, agent.detail)
-            }.collect { (link, agentState, detail) ->
-                status.text = "${link.detail} · $agentState $detail"
+            }.collect { (link, agentState, _) ->
+                val linkLabel = when (link.state) {
+                    LinkState.READY -> "已连接"
+                    LinkState.CONNECTED -> "握手中"
+                    LinkState.CONNECTING -> "连接中"
+                    LinkState.RECONNECTING -> "重连中"
+                    LinkState.ERROR -> "连接错误"
+                    LinkState.DISCONNECTED -> "未连接"
+                }
+                status.text = when {
+                    agentState == "thinking" -> "$linkLabel · 思考中"
+                    agentState == "acting" -> "$linkLabel · 执行中"
+                    agentState == "waiting_approval" -> "$linkLabel · 待审批"
+                    else -> linkLabel
+                }
                 val connected = link.state == LinkState.READY || link.state == LinkState.CONNECTED
                 send.isEnabled = connected
                 voice.isEnabled = connected
@@ -508,29 +607,53 @@ class DotOverlayManager(
             return
         }
         var lastBlock: View? = null
+        val userBubble = Color.rgb(220, 235, 231)
+        val dotBubble = Color.rgb(247, 245, 239)
         messages.takeLast(30).forEach { message ->
+            val fromUser = message.fromUser
             val block = LinearLayout(service).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, 8.dp(), 0, 8.dp())
+                setPadding(14.dp(), 11.dp(), 14.dp(), 12.dp())
+                background = roundedBackground(
+                    if (fromUser) userBubble else dotBubble,
+                    18,
+                    if (fromUser) null else Color.rgb(232, 228, 219),
+                    1,
+                )
             }
             block.addView(TextView(service).apply {
-                text = buildString {
-                    append(if (message.fromUser) "你" else "Dot")
-                    if (message.detail.isNotBlank()) append(" · ${message.detail}")
-                }
-                textSize = 12f
-                setTextColor(Color.rgb(73, 87, 83))
+                text = if (fromUser) "你" else "Dot"
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(47, 111, 106))
             })
             block.addView(MarkdownTextView(service).apply {
-                if (message.fromUser) {
+                if (fromUser) {
                     text = message.text
-                    setTextColor(Color.rgb(56, 102, 101))
+                    setTextColor(Color.rgb(23, 63, 59))
                 } else {
                     setMarkdown(message.text)
                 }
-                setPadding(0, 2.dp(), 0, 0)
+                setPadding(0, 3.dp(), 0, 0)
             })
-            container.addView(block)
+            if (message.detail.isNotBlank()) {
+                block.addView(TextView(service).apply {
+                    text = message.detail
+                    textSize = 10f
+                    setTextColor(Color.rgb(110, 116, 111))
+                    setPadding(0, 4.dp(), 0, 0)
+                })
+            }
+            container.addView(
+                block,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = 4.dp()
+                    bottomMargin = 4.dp()
+                },
+            )
             lastBlock = block
         }
         // Show the beginning of the latest reply rather than its bottom: long
@@ -541,16 +664,38 @@ class DotOverlayManager(
         }
     }
 
-    private fun panelButton(label: String): Button = Button(service).apply {
+    private fun roundedBackground(
+        color: Int,
+        radiusDp: Int,
+        strokeColor: Int? = null,
+        strokeWidthDp: Int = 1,
+    ): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radiusDp.dp().toFloat()
+        if (strokeColor != null) setStroke(strokeWidthDp.dp(), strokeColor)
+    }
+
+    private fun panelButton(label: String, primary: Boolean = false): Button = Button(service).apply {
         text = label
         isAllCaps = false
         textSize = 13f
+        minHeight = 0
+        minimumHeight = 42.dp()
+        setPadding(14.dp(), 9.dp(), 14.dp(), 9.dp())
+        stateListAnimator = null
+        backgroundTintList = null
+        setTextColor(if (primary) Color.WHITE else Color.rgb(47, 111, 106))
+        background = if (primary) {
+            roundedBackground(Color.rgb(47, 111, 106), 22)
+        } else {
+            roundedBackground(Color.TRANSPARENT, 22, Color.rgb(205, 213, 208), 1)
+        }
     }
 
     private fun weightedButtonParams(): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginStart = 2.dp()
-            marginEnd = 2.dp()
+            marginStart = 3.dp()
+            marginEnd = 3.dp()
         }
 
     fun hidePanel() {

@@ -28,6 +28,7 @@ class ActionExecutor(
     private val service: AccessibilityService,
     private val runtime: DotRuntime,
     private val latestTree: () -> UiTreeData?,
+    private val feedback: ActionFeedbackOverlay,
 ) {
     private val recent = object : LruCache<String, ActionResultData>(24) {}
     private var lastActionAt = 0L
@@ -53,42 +54,65 @@ class ActionExecutor(
         if (now - lastActionAt < 350) delay(350 - (now - lastActionAt))
         lastActionAt = System.currentTimeMillis()
 
-        val result = withContext(Dispatchers.Main) {
-            try {
+        try {
+            val result = withContext(Dispatchers.Main) {
+                feedback.beginAction()
+                // Show the light mark before the gesture so it acts as a visual
+                // guide for exactly where Dot is about to act.
                 when (action.type) {
-                    "tap" -> performTap(action.x, action.y, action.nodeId, before)
-                    "swipe" -> performSwipe(
-                        action.startX,
-                        action.startY,
-                        action.endX,
-                        action.endY,
-                        action.durationMs,
-                        before,
-                    )
-                    "input_text" -> performInput(action.text.orEmpty(), action.submit)
-                    "back" -> performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
-                    "home" -> performGlobal(AccessibilityService.GLOBAL_ACTION_HOME)
-                    "open_app" -> performOpenApp(action.`package`, action.appName)
-                    else -> Result(false, "不支持的动作：${action.type}")
+                    "tap" -> {
+                        val x = action.x
+                        val y = action.y
+                        if (x != null && y != null) feedback.showTap(x, y)
+                    }
+                    "swipe" -> {
+                        val startX = action.startX
+                        val startY = action.startY
+                        val endX = action.endX
+                        val endY = action.endY
+                        if (startX != null && startY != null && endX != null && endY != null) {
+                            feedback.showSwipe(startX, startY, endX, endY, action.durationMs)
+                        }
+                    }
                 }
-            } catch (error: Exception) {
-                Result(false, error.message ?: "动作执行异常")
+                try {
+                    when (action.type) {
+                        "tap" -> performTap(action.x, action.y, action.nodeId, before)
+                        "swipe" -> performSwipe(
+                            action.startX,
+                            action.startY,
+                            action.endX,
+                            action.endY,
+                            action.durationMs,
+                            before,
+                        )
+                        "input_text" -> performInput(action.text.orEmpty(), action.submit)
+                        "back" -> performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
+                        "home" -> performGlobal(AccessibilityService.GLOBAL_ACTION_HOME)
+                        "open_app" -> performOpenApp(action.`package`, action.appName)
+                        else -> Result(false, "不支持的动作：${action.type}")
+                    }
+                } catch (error: Exception) {
+                    Result(false, error.message ?: "动作执行异常")
+                }
             }
-        }
-        if (!result.ok) return failure(request.actionId, result.error ?: "动作执行失败")
+            if (!result.ok) return failure(request.actionId, result.error ?: "动作执行失败")
 
-        delay(if (action.type == "open_app") 800 else 350)
-        val after = withContext(Dispatchers.Main) { latestTree() }
-        val changed = before.signature() != after?.signature()
-        val payload = ActionResultData(
-            actionId = request.actionId,
-            status = "ok",
-            error = null,
-            screenChanged = changed,
-            uiTree = after,
-        )
-        recent.put(request.actionId, payload)
-        return payload
+            delay(if (action.type == "open_app") 800 else 350)
+            val after = withContext(Dispatchers.Main) { latestTree() }
+            val changed = before.signature() != after?.signature()
+            val payload = ActionResultData(
+                actionId = request.actionId,
+                status = "ok",
+                error = null,
+                screenChanged = changed,
+                uiTree = after,
+            )
+            recent.put(request.actionId, payload)
+            return payload
+        } finally {
+            feedback.endAction()
+        }
     }
 
     private suspend fun performTap(

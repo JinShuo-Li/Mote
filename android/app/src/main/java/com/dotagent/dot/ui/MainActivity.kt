@@ -12,24 +12,35 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,13 +51,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.dotagent.dot.accessibility.DotAccessibilityService
 import com.dotagent.dot.data.ServerPresets
@@ -57,6 +70,7 @@ import com.dotagent.dot.service.DotForegroundService
 import com.dotagent.dot.service.DotNotificationManager
 import com.dotagent.dot.state.ApprovalPhase
 import com.dotagent.dot.state.ApprovalPolicy
+import com.dotagent.dot.state.ChatMessage
 import com.dotagent.dot.ui.theme.DotTheme
 import com.dotagent.dot.voice.VoiceInputActivity
 import kotlinx.coroutines.delay
@@ -107,6 +121,7 @@ private fun MainScreen(permissionVersion: Int) {
     var screenContext by remember { mutableStateOf(runtime.settings.screenContextEnabled) }
     var uiControl by remember { mutableStateOf(runtime.settings.uiControlEnabled) }
     val accessibilityActive = DotAccessibilityService.instance != null
+    val connected = connection.state == LinkState.READY || connection.state == LinkState.CONNECTED
 
     val overlayGranted = remember(permissionVersion) { Settings.canDrawOverlays(context) }
     val notificationsGranted = remember(permissionVersion) {
@@ -146,61 +161,77 @@ private fun MainScreen(permissionVersion: Int) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Dot", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-        Text(
-            "极简安全客户端 · 屏幕感知与手机操作默认关闭，需手动授权",
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Dot",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    "你的随身 AI 助手",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            StatusPill(connection.state, agentStatus.state)
+        }
 
         approval?.let { current ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            SectionCard(
+                title = "高危操作审批",
+                subtitle = current.phase.asChinese(),
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.25f),
+            ) {
+                Text(current.request.title, fontWeight = FontWeight.SemiBold)
+                Text(current.request.reason)
+                if (!current.request.summary.isNullOrBlank()) Text(current.request.summary.orEmpty())
+                Text(
+                    "待执行动作：${ApprovalPolicy.describeAction(current.request.action)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "request_id：${current.request.requestId}\nturn_id：${current.request.turnId}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Text("expires_at：${current.request.expiresAt}", style = MaterialTheme.typography.bodySmall)
+                if (current.phase == ApprovalPhase.ACTIVE) {
+                    val remaining = ApprovalPolicy.remainingSeconds(current.expiresAt, approvalNow)
                     Text(
-                        "高危操作审批 · ${current.phase.asChinese()}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (current.phase == ApprovalPhase.ACTIVE) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
+                        "剩余 ${remaining}s · 到期自动拒绝",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Medium,
                     )
-                    Text(current.request.title, fontWeight = FontWeight.Bold)
-                    Text(current.request.reason)
-                    if (!current.request.summary.isNullOrBlank()) Text(current.request.summary.orEmpty())
-                    Text("待执行动作：${ApprovalPolicy.describeAction(current.request.action)}")
-                    Text(
-                        "request_id：${current.request.requestId}\nturn_id：${current.request.turnId}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    Text("expires_at：${current.request.expiresAt}", style = MaterialTheme.typography.bodySmall)
-                    if (current.phase == ApprovalPhase.ACTIVE) {
-                        val remaining = ApprovalPolicy.remainingSeconds(current.expiresAt, approvalNow)
-                        Text("剩余 ${remaining}s · 到期自动拒绝", color = MaterialTheme.colorScheme.error)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { runtime.respondToApproval(approved = true) }) {
-                                Text("批准（仅本次）")
-                            }
-                            OutlinedButton(onClick = { runtime.respondToApproval(approved = false) }) {
-                                Text("拒绝")
-                            }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { runtime.respondToApproval(approved = true) }) {
+                            Text("批准（仅本次）")
                         }
-                    } else if (current.message.isNotBlank()) {
-                        Text(current.message)
+                        OutlinedButton(onClick = { runtime.respondToApproval(approved = false) }) {
+                            Text("拒绝")
+                        }
                     }
+                } else if (current.message.isNotBlank()) {
+                    Text(current.message)
                 }
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("权限与常驻服务", style = MaterialTheme.typography.titleMedium)
-                Text("悬浮窗权限：${if (overlayGranted) "已授权" else "未授权"}")
+        SectionCard(title = "权限与常驻服务") {
+            InfoRow("悬浮窗", if (overlayGranted) "已授权" else "未授权", overlayGranted)
+            InfoRow("通知", if (notificationsGranted) "已授权" else "未授权", notificationsGranted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     if (!overlayGranted) {
                         context.startActivity(
@@ -212,9 +243,9 @@ private fun MainScreen(permissionVersion: Int) {
                     } else {
                         DotForegroundService.start(context, DotForegroundService.ACTION_SHOW_OVERLAY)
                     }
-                }) { Text(if (overlayGranted) "显示悬浮球" else "去开启悬浮窗权限") }
-
-                Text("通知权限：${if (notificationsGranted) "已授权" else "未授权"}")
+                }) {
+                    Text(if (overlayGranted) "显示悬浮球" else "开启悬浮窗")
+                }
                 OutlinedButton(onClick = {
                     if (Build.VERSION.SDK_INT >= 33) {
                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -225,204 +256,381 @@ private fun MainScreen(permissionVersion: Int) {
                             },
                         )
                     }
-                }) { Text("检测并开启通知权限") }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { DotForegroundService.start(context) }) { Text("启动常驻服务") }
-                    OutlinedButton(onClick = {
-                        DotForegroundService.start(context, DotForegroundService.ACTION_STOP)
-                    }) { Text("停止服务") }
+                }) {
+                    Text("通知权限")
                 }
-                Text(
-                    "安全边界：无障碍服务仅在手动开启后工作；不声明存储、通讯录、短信、相机、定位或录音权限。语音由系统识别应用处理。",
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { DotForegroundService.start(context) }) { Text("启动服务") }
+                OutlinedButton(onClick = {
+                    DotForegroundService.start(context, DotForegroundService.ACTION_STOP)
+                }) { Text("停止") }
+            }
+            Text(
+                "无障碍服务仅在手动开启后工作；不申请存储、通讯录、短信、相机、定位或录音权限。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("屏幕感知与手机操作", style = MaterialTheme.typography.titleMedium)
-                Text("无障碍服务：${if (accessibilityActive) "已连接" else "未连接"}")
-                Button(onClick = {
-                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                }) { Text("打开无障碍设置") }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("允许读取屏幕内容")
-                    Switch(
-                        checked = screenContext,
-                        enabled = accessibilityActive,
-                        onCheckedChange = { enabled ->
-                            screenContext = enabled
-                            runtime.settings.screenContextEnabled = enabled
-                            if (enabled) {
-                                DotAccessibilityService.instance?.refreshScreen()
-                            } else {
-                                DotAccessibilityService.instance?.clearScreen()
-                                if (uiControl) {
-                                    uiControl = false
-                                    runtime.settings.uiControlEnabled = false
-                                }
-                            }
-                            runtime.connect()
-                        },
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("允许 Dot 操作手机")
-                    Switch(
-                        checked = uiControl,
-                        enabled = accessibilityActive && screenContext,
-                        onCheckedChange = { enabled ->
-                            uiControl = enabled
-                            runtime.settings.uiControlEnabled = enabled
-                            runtime.connect()
-                        },
-                    )
-                }
-                Text(
-                    "默认关闭。开启后仅上报控件文本和位置；密码框与敏感应用内容不会上报。"
-                    + "服务端还需同时开启对应的两个安全开关。",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("后端连接", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("WebSocket 地址") },
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = authToken,
-                    onValueChange = { authToken = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("DOT_AUTH_TOKEN（可选）") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { serverUrl = ServerPresets.EMULATOR_USER }) {
-                        Text("模拟器 :8000")
-                    }
-                    OutlinedButton(onClick = { serverUrl = ServerPresets.EMULATOR_BACKEND_DEFAULT }) {
-                        Text("后端默认 :8787")
-                    }
-                }
-                Text(
-                    "树莓派示例：${ServerPresets.TAILSCALE_EXAMPLE}，请在上方替换为真实 Tailscale IP。",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (localError.isNotBlank()) Text(localError, color = MaterialTheme.colorScheme.error)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        try {
-                            runtime.saveConfig(serverUrl, authToken)
-                            runtime.connect()
-                            localError = ""
-                        } catch (error: IllegalArgumentException) {
-                            localError = error.message ?: "配置无效"
+        SectionCard(title = "屏幕感知与手机操作") {
+            InfoRow("无障碍服务", if (accessibilityActive) "已连接" else "未连接", accessibilityActive)
+            SettingRow(
+                title = "读取屏幕内容",
+                subtitle = "只上报控件文本和位置，密码框与敏感应用自动脱敏。",
+                checked = screenContext,
+                enabled = accessibilityActive,
+                onCheckedChange = { enabled ->
+                    screenContext = enabled
+                    runtime.settings.screenContextEnabled = enabled
+                    if (enabled) {
+                        DotAccessibilityService.instance?.refreshScreen()
+                    } else {
+                        DotAccessibilityService.instance?.clearScreen()
+                        if (uiControl) {
+                            uiControl = false
+                            runtime.settings.uiControlEnabled = false
                         }
-                    }) { Text("保存并连接") }
-                    OutlinedButton(onClick = { runtime.disconnect() }) { Text("断开") }
+                    }
+                    runtime.connect()
+                },
+            )
+            SettingRow(
+                title = "允许操作手机",
+                subtitle = "点击、滑动、输入仍需服务端安全开关和高危审批。",
+                checked = uiControl,
+                enabled = accessibilityActive && screenContext,
+                onCheckedChange = { enabled ->
+                    uiControl = enabled
+                    runtime.settings.uiControlEnabled = enabled
+                    runtime.connect()
+                },
+            )
+            OutlinedButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }) { Text("打开无障碍设置") }
+        }
+
+        SectionCard(title = "后端连接") {
+            OutlinedTextField(
+                value = serverUrl,
+                onValueChange = { serverUrl = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("WebSocket 地址") },
+                shape = RoundedCornerShape(16.dp),
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = authToken,
+                onValueChange = { authToken = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("DOT_AUTH_TOKEN（可选）") },
+                visualTransformation = PasswordVisualTransformation(),
+                shape = RoundedCornerShape(16.dp),
+                singleLine = true,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { serverUrl = ServerPresets.EMULATOR_USER }) {
+                    Text("模拟器 :8000")
                 }
-                Text(
-                    "状态：${connection.state.asChinese()} · ${connection.detail}",
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text("Agent：${agentStatus.state} ${agentStatus.detail}")
+                FilledTonalButton(onClick = { serverUrl = ServerPresets.EMULATOR_BACKEND_DEFAULT }) {
+                    Text("默认 :8787")
+                }
             }
+            Text(
+                "树莓派示例：${ServerPresets.TAILSCALE_EXAMPLE}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (localError.isNotBlank()) {
+                Text(localError, color = MaterialTheme.colorScheme.error)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    try {
+                        runtime.saveConfig(serverUrl, authToken)
+                        runtime.connect()
+                        localError = ""
+                    } catch (error: IllegalArgumentException) {
+                        localError = error.message ?: "配置无效"
+                    }
+                }) { Text("保存并连接") }
+                OutlinedButton(onClick = { runtime.disconnect() }) { Text("断开") }
+            }
+            InfoRow("连接状态", connection.state.asChinese(), connected)
+            Text(
+                connection.detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            InfoRow("Agent", agentStatus.state, agentStatus.state == "idle")
         }
 
         latestPush?.let { push ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(push.title.ifBlank { "Dot 主动简报" }, style = MaterialTheme.typography.titleMedium)
-                    MarkdownMessage(push.text)
-                    Text("类型：${push.kind} · message_id：${push.messageId}", style = MaterialTheme.typography.bodySmall)
-                }
+            SectionCard(
+                title = push.title.ifBlank { "Dot 主动简报" },
+                subtitle = "类型：${push.kind}",
+            ) {
+                MarkdownMessage(push.text)
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("发送指令", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("文本或语音转写结果") },
-                    minLines = 2,
-                    maxLines = 4,
-                )
-                val connected = connection.state == LinkState.READY || connection.state == LinkState.CONNECTED
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        enabled = connected,
-                        onClick = {
-                            try {
-                                if (runtime.sendMessage(draft)) draft = ""
-                            } catch (error: IllegalArgumentException) {
-                                localError = error.message ?: "消息无效"
-                            }
-                        },
-                    ) { Text("发送") }
-                    OutlinedButton(
-                        enabled = connected,
-                        onClick = { context.startActivity(Intent(context, VoiceInputActivity::class.java)) },
-                    ) { Text("语音识别并发送") }
-                }
+        SectionCard(title = "发送指令", subtitle = "文字或系统语音转写") {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("告诉 Dot 你想做什么…") },
+                shape = RoundedCornerShape(18.dp),
+                minLines = 2,
+                maxLines = 4,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = connected,
+                    onClick = {
+                        try {
+                            if (runtime.sendMessage(draft)) draft = ""
+                        } catch (error: IllegalArgumentException) {
+                            localError = error.message ?: "消息无效"
+                        }
+                    },
+                ) { Text("发送") }
+                OutlinedButton(
+                    enabled = connected,
+                    onClick = { context.startActivity(Intent(context, VoiceInputActivity::class.java)) },
+                ) { Text("语音") }
                 OutlinedButton(
                     enabled = agentStatus.state != "idle",
                     onClick = { runtime.cancelActiveTask() },
-                ) { Text("停止 / 打断当前任务") }
+                ) { Text("停止") }
+            }
+            Text(
+                "只下发最终回复；思考与执行进度由状态实时展示。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "最近对话",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                "${messages.size} 条",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (messages.isEmpty()) {
+            Text(
+                "暂无消息",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        messages.takeLast(20).forEach { message -> MessageBubble(message) }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+        SectionCard(title = "调试日志", subtitle = "自动脱敏") {
+            SelectionContainer {
                 Text(
-                    "当前协议下发最终 agent_reply；思考与执行进度由 agent_status 实时展示。",
+                    text = logs.takeLast(30).joinToString("\n") { "${it.timestamp}  ${it.message}" }
+                        .ifBlank { "暂无日志" },
+                    fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
 
-        Text("最近对话", style = MaterialTheme.typography.titleMedium)
-        if (messages.isEmpty()) Text("暂无消息", style = MaterialTheme.typography.bodySmall)
-        messages.takeLast(20).forEach { message ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(if (message.fromUser) "你" else "Dot", fontWeight = FontWeight.Bold)
-                    if (message.fromUser) {
-                        Text(message.text)
+@Composable
+private fun SectionCard(
+    title: String,
+    subtitle: String? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(1.dp, borderColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun StatusPill(link: LinkState, agent: String) {
+    val busy = agent == "thinking" || agent == "acting" || agent == "waiting_approval"
+    val text = when {
+        busy -> "执行中"
+        link == LinkState.READY -> "已连接"
+        link == LinkState.CONNECTED -> "握手中"
+        link == LinkState.CONNECTING -> "连接中"
+        link == LinkState.RECONNECTING -> "等待重连"
+        link == LinkState.ERROR -> "连接错误"
+        else -> "未连接"
+    }
+    val container = when {
+        busy -> MaterialTheme.colorScheme.secondaryContainer
+        link == LinkState.READY -> MaterialTheme.colorScheme.primaryContainer
+        link == LinkState.ERROR -> MaterialTheme.colorScheme.errorContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val content = when {
+        busy -> MaterialTheme.colorScheme.onSecondaryContainer
+        link == LinkState.READY -> MaterialTheme.colorScheme.onPrimaryContainer
+        link == LinkState.ERROR -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(shape = CircleShape, color = container) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(content, CircleShape),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(text, style = MaterialTheme.typography.labelMedium, color = content)
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, ok: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        )
+    }
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun MessageBubble(message: ChatMessage) {
+    val fromUser = message.fromUser
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (fromUser) Arrangement.End else Arrangement.Start,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f),
+            shape = RoundedCornerShape(
+                topStart = 20.dp,
+                topEnd = 20.dp,
+                bottomStart = if (fromUser) 20.dp else 6.dp,
+                bottomEnd = if (fromUser) 6.dp else 20.dp,
+            ),
+            color = if (fromUser) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+            border = if (fromUser) {
+                null
+            } else {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+            },
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    if (fromUser) "你" else "Dot",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (fromUser) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
-                        MarkdownMessage(message.text)
-                    }
-                    if (message.detail.isNotBlank()) {
-                        Text(message.detail, style = MaterialTheme.typography.bodySmall)
-                    }
+                        MaterialTheme.colorScheme.primary
+                    },
+                )
+                if (fromUser) {
+                    Text(message.text, style = MaterialTheme.typography.bodyLarge)
+                } else {
+                    MarkdownMessage(message.text)
+                }
+                if (message.detail.isNotBlank()) {
+                    Text(
+                        message.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
-
-        HorizontalDivider()
-        Text("调试日志（自动脱敏）", style = MaterialTheme.typography.titleMedium)
-        SelectionContainer {
-            Text(
-                text = logs.takeLast(50).joinToString("\n") { "${it.timestamp}  ${it.message}" }
-                    .ifBlank { "暂无日志" },
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Spacer(modifier = Modifier.height(24.dp))
     }
 }
 
