@@ -8,6 +8,8 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
@@ -23,47 +25,63 @@ import kotlin.math.min
  */
 class ActionFeedbackOverlay(private val service: AccessibilityService) {
     private val windowManager = service.getSystemService(WindowManager::class.java)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var feedbackView: FeedbackView? = null
     private var params: WindowManager.LayoutParams? = null
     private var activeActions = 0
 
+    @Synchronized
     fun beginAction() {
         activeActions += 1
-        ensureView()
-        feedbackView?.setGlow(true)
+        mainHandler.post {
+            ensureView()
+            feedbackView?.setGlow(true)
+        }
     }
 
+    @Synchronized
     fun endAction() {
         activeActions = (activeActions - 1).coerceAtLeast(0)
         if (activeActions == 0) {
-            feedbackView?.setGlow(false)
+            mainHandler.postDelayed(
+                {
+                    if (activeActions == 0) feedbackView?.setGlow(false)
+                },
+                900,
+            )
         }
     }
 
     fun showTap(x: Int, y: Int) {
-        ensureView()
-        feedbackView?.addTap(x.toFloat(), y.toFloat())
+        mainHandler.post {
+            ensureView()
+            feedbackView?.addTap(x.toFloat(), y.toFloat())
+        }
     }
 
     fun showSwipe(startX: Int, startY: Int, endX: Int, endY: Int, durationMs: Int) {
-        ensureView()
-        feedbackView?.addSwipe(
-            startX.toFloat(),
-            startY.toFloat(),
-            endX.toFloat(),
-            endY.toFloat(),
-            durationMs.coerceIn(120, 1_200),
-        )
+        mainHandler.post {
+            ensureView()
+            feedbackView?.addSwipe(
+                startX.toFloat(),
+                startY.toFloat(),
+                endX.toFloat(),
+                endY.toFloat(),
+                durationMs.coerceIn(120, 1_200),
+            )
+        }
     }
 
     fun destroy() {
-        feedbackView?.let { view ->
-            if (view.isAttachedToWindow) {
-                runCatching { windowManager.removeView(view) }
+        mainHandler.post {
+            feedbackView?.let { view ->
+                if (view.isAttachedToWindow) {
+                    runCatching { windowManager.removeView(view) }
+                }
             }
+            feedbackView = null
+            params = null
         }
-        feedbackView = null
-        params = null
     }
 
     private fun ensureView() {
@@ -93,13 +111,13 @@ class ActionFeedbackOverlay(private val service: AccessibilityService) {
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 26f * density
-            color = Color.argb(76, 255, 214, 107)
+            color = Color.argb(100, 255, 214, 107)
             maskFilter = BlurMaskFilter(20f * density, BlurMaskFilter.Blur.NORMAL)
         }
         private val innerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2.5f * density
-            color = Color.argb(110, 255, 221, 130)
+            color = Color.argb(155, 255, 221, 130)
         }
         private val tapPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val swipePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -152,8 +170,8 @@ class ActionFeedbackOverlay(private val service: AccessibilityService) {
             if (glowAmount < 0.01f) glowAmount = target
 
             if (glowAmount > 0.01f) {
-                glowPaint.alpha = (76 * glowAmount).toInt()
-                innerGlowPaint.alpha = (110 * glowAmount).toInt()
+                glowPaint.alpha = (100 * glowAmount).toInt()
+                innerGlowPaint.alpha = (155 * glowAmount).toInt()
                 // Cover the real screen edge, including status/navigation areas.
                 val rect = RectF(0f, 0f, width.toFloat(), height.toFloat())
                 val radius = 26f * density

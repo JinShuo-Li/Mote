@@ -64,7 +64,7 @@ class DotAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    fun scheduleCapture(delayMs: Long = 250) {
+    fun scheduleCapture(delayMs: Long = 120) {
         if (!::runtime.isInitialized) return
         if (!runtime.settings.screenContextEnabled) return
         captureJob?.cancel()

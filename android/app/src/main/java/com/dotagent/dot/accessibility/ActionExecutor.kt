@@ -98,7 +98,7 @@ class ActionExecutor(
             }
             if (!result.ok) return failure(request.actionId, result.error ?: "动作执行失败")
 
-            delay(if (action.type == "open_app") 800 else 350)
+            delay(if (action.type == "open_app") 500 else 180)
             val after = withContext(Dispatchers.Main) { latestTree() }
             val changed = before.signature() != after?.signature()
             val payload = ActionResultData(

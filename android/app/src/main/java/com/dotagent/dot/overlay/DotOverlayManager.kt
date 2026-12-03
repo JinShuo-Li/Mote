@@ -116,7 +116,6 @@ class DotOverlayManager(
     private inner class DotShapeView(context: android.content.Context) : View(context) {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            setShadowLayer(7.dp().toFloat(), 0f, 2.dp().toFloat(), Color.argb(45, 0, 0, 0))
         }
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -132,7 +131,6 @@ class DotOverlayManager(
         private var rightSide = true
 
         init {
-            setLayerType(LAYER_TYPE_SOFTWARE, null)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 
