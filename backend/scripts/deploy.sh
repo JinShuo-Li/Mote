@@ -54,7 +54,7 @@ ssh "${SSH_OPTS[@]}" "$SSH_TARGET" '
 '
 
 log "syncing backend/ to ${REMOTE_BACKEND}"
-ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "mkdir -p '${REMOTE_BACKEND}' '${REMOTE_BACKEND}/data'"
+ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "mkdir -p '${REMOTE_BACKEND}' '${REMOTE_BACKEND}/data' && chmod 700 '${REMOTE_BACKEND}/data'"
 rsync -az --delete \
     --exclude '.venv' \
     --exclude 'data' \
