@@ -37,7 +37,7 @@ See [`backend/README.md`](backend/README.md) for the full policy.
 ## What works today
 
 - **Markdown + LaTeX rendering** — headings, emphasis, lists, quotes, tables, code blocks, links, `$...$` and `$$...$$` math; notifications fall back to plain text.
-- **Docked Dot** — idle state is a small 28 dp orb at the right edge; a new reply or briefing expands it, turns it red and pulses, without an exclamation badge. While executing a UI action, a soft amber glow surrounds the screen edge and each tap/swipe leaves a fading pale-yellow light mark.
+- **Docked Dot** — idle state is a slim vertical 12 dp edge tab; a new reply or briefing morphs it into the full circular Dot, turns it red and pulses, then returns to the tab. While executing a UI action, a soft amber glow surrounds the screen edge and each tap/swipe leaves a fading pale-yellow light mark.
 - **Screen-aware actions (gated)** — when explicitly enabled on both server and phone, the agent receives a compact UI node tree (text, description, class, clickable/editable/enabled, bounds, center `x/y`) and prefers `tap_node(node_id)` over guessed coordinates. Tools: `tap_node`, `tap`, `swipe`, `input_text`, `back`, `home`, `open_app`. Defaults are off; password fields and sensitive windows are redacted.
 - **Backend-only web tools** — `web_search` against a self-hosted SearXNG and `web_fetch` through a Pi-side HTTP client with optional `DOT_WEB_PROXY`; the phone never fetches pages and has no proxy settings.
 - **Pi agent core** — the generic loop, tool calling, model catalog and event handling come from `@earendil-works/pi-agent-core` and `@earendil-works/pi-ai`; the Python shell starts it as a local child process and talks to it over localhost HTTP.
