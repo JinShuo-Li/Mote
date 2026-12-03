@@ -64,6 +64,8 @@ All app settings use the `DOT_` prefix; OpenCode/DeepSeek settings use their can
 | `DEEPSEEK_FAST_MODEL` | `deepseek-v4.1-flash` | Fast screen-decision model |
 | `DEEPSEEK_REASONING_MODEL` | `deepseek-v4-pro` | Reasoning / planning model |
 | `DOT_MAX_REACT_STEPS` | `6` | Max tool-calling iterations per request |
+| `DOT_FAST_REASONING_EFFORT` | `low` | DeepSeek reasoning effort for the fast model |
+| `DOT_REASONING_EFFORT` | `high` | DeepSeek reasoning effort for the reasoning model |
 | `DOT_HEARTBEAT_INTERVAL_S` | `25` | Server ping interval |
 | `DOT_HEARTBEAT_TIMEOUT_S` | `70` | Idle disconnect threshold |
 | `DOT_APPROVAL_TIMEOUT_S` | `120` | High-risk approval timeout (deny on expiry) |
@@ -76,28 +78,33 @@ The single source of truth is [`../protocol/schema.md`](../protocol/schema.md). 
 
 ## Raspberry Pi 5 deployment
 
-Prerequisites: Pi reachable over Tailscale, SSH key login works, `lijs` has sudo.
+Prerequisites: Pi reachable over Tailscale and SSH key login works. The deploy uses a user-level systemd service, so `sudo` is not required.
 
 ```bash
 cd backend
-./scripts/deploy.sh
+./scripts/deploy.sh --with-env   # or omit --with-env to create .env from the template
 ```
 
 The script:
 
-1. verifies SSH connectivity;
+1. verifies SSH connectivity over Tailscale;
 2. installs `uv` on the Pi if missing;
 3. rsyncs `backend/` (excluding `.venv`, `data`, `.env`);
-4. creates `.env` from `.env.example` on first deploy (then **fill in the API key and token**);
-5. runs `uv sync --frozen`;
-6. installs and starts `dot-agent.service` via systemd;
-7. checks `/health`.
+4. copies the local `.env` with `--with-env`, otherwise creates `.env` from `.env.example` (then **fill in the API key and token**);
+5. runs `uv sync --frozen --no-dev` (ARM64 wheels only, no local ML);
+6. enables `linger` and installs a **user-level** systemd service (`~/.config/systemd/user/do-agent.service`) with `Restart=always`, so no `sudo` is required;
+7. starts the service and checks `/health`.
 
-Then open `backend/.env` on the Pi and set `OPENCODE_API_KEY` + `DOT_AUTH_TOKEN`, and restart:
+Manage it on the Pi:
 
 ```bash
-sudo systemctl restart dot-agent
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+systemctl --user status do-agent
+systemctl --user restart do-agent
+journalctl --user -u do-agent -f
 ```
+
+If `loginctl show-user "$USER" -p Linger` is not `yes`, run `loginctl enable-linger "$USER"` once so the service starts at boot.
 
 Android connects to:
 
@@ -117,13 +124,14 @@ backend/
 │   ├── main.py            # FastAPI app + lifespan
 │   ├── config.py          # pydantic-settings
 │   ├── protocol.py        # inbound/outbound message models
+│   ├── gateway.py         # WebSocket auth, handshake, dispatch
 │   ├── connection.py      # per-device connection, seq, outbox, heartbeat
 │   ├── agent.py           # ReAct loop + tools
 │   ├── risk.py            # high-risk classifier / approval policy
 │   ├── llm.py             # OpenCode Go client + model router
 │   ├── memory.py          # aiosqlite + FTS5 store
 │   └── scheduler.py       # APScheduler cron jobs + proactive push
-├── systemd/do-agent.service
-├── scripts/deploy.sh
+├── systemd/do-agent.service  # user-level unit, Restart=always
+├── scripts/deploy.sh         # Tailscale SSH one-shot deploy
 └── tests/
 ```

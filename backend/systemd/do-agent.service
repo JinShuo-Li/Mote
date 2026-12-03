@@ -1,0 +1,24 @@
+[Unit]
+Description=Dot Agent backend (FastAPI + WebSocket)
+Documentation=https://github.com/JinShuo-Li/dot-agent
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/dot-agent/backend
+EnvironmentFile=%h/dot-agent/backend/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/dot-agent/backend/.venv/bin/uvicorn dot_agent.main:app --host 0.0.0.0 --port 8787
+Restart=always
+RestartSec=3
+KillSignal=SIGINT
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=default.target
