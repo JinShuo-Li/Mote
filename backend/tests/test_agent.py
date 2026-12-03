@@ -1,3 +1,4 @@
+import copy
 import json
 from collections import deque
 from types import SimpleNamespace
@@ -8,7 +9,7 @@ from dot_agent.agent import AgentRuntime
 from dot_agent.config import Settings
 from dot_agent.connection import DeviceState
 from dot_agent.llm import AgentMode, ModelChoice
-from dot_agent.memory import MemoryStore
+from dot_agent.memory import MemoryStore, TaskRecord
 from dot_agent.protocol import (
     ActionResultData,
     ActionSpec,
@@ -52,7 +53,7 @@ class FakeLLM:
         self.calls: list[dict] = []
 
     async def complete(self, **kwargs):
-        self.calls.append(kwargs)
+        self.calls.append(copy.deepcopy(kwargs))
         if not self.responses:
             raise AssertionError("no scripted LLM response left")
         return self.responses.popleft()
@@ -129,6 +130,21 @@ async def env(tmp_path):
     # Existing UI-flow tests exercise the explicitly-enabled mode.
     settings = Settings(_env_file=None, enable_mobile_ui_control=True)
     memory = MemoryStore(tmp_path / "agent.db")
+    await memory.connect()
+    scheduler = TaskScheduler(settings, memory)
+    await scheduler.start()
+    llm = FakeLLM([])
+    runtime = AgentRuntime(settings, llm, memory, scheduler)
+    yield runtime, llm, memory, scheduler
+    await scheduler.stop()
+    await memory.close()
+
+
+@pytest.fixture
+async def secure_env(tmp_path):
+    # Default v1 posture: mobile UI disabled, scheduled routines read-only.
+    settings = Settings(_env_file=None)
+    memory = MemoryStore(tmp_path / "secure.db")
     await memory.connect()
     scheduler = TaskScheduler(settings, memory)
     await scheduler.start()
@@ -260,6 +276,92 @@ async def test_schedule_task_tool(env):
     assert len(tasks) == 1
     assert tasks[0].cron == "0 8 * * *"
     assert scheduler.next_run_time(tasks[0].id) is not None
+
+
+def test_v1_security_defaults():
+    settings = Settings(_env_file=None)
+    assert settings.enable_mobile_ui_control is False
+    assert settings.approval_timeout_seconds == 60
+    assert settings.scheduler_read_only is True
+
+
+async def test_mobile_ui_tools_hidden_and_blocked_by_default(secure_env):
+    runtime, llm, _, _ = secure_env
+    tool_names = {tool["function"]["name"] for tool in runtime.tools_for("user_interactive")}
+    assert tool_names.isdisjoint({"tap", "swipe", "input_text", "back", "home", "open_app"})
+    assert "reply" in tool_names
+
+    # Simulate a hallucinated UI call even though the tool was not exposed.
+    llm.responses.extend(
+        [
+            _tool("tap", {"x": 975, "y": 2250, "target_text": "发送"}),
+            _reply("我无法直接操作手机，请手动点击发送。"),
+        ]
+    )
+    state = DeviceState(device_id="dev", screen=_screen())
+    connection = FakeConnection(state)
+
+    await runtime.handle_user_message(
+        connection, UserMessageData(text="点一下发送", client_msg_id="c-sec-1")
+    )
+
+    assert connection.actions == []
+    assert connection.approvals == []
+    exposed = {tool["function"]["name"] for tool in llm.calls[0]["tools"]}
+    assert "tap" not in exposed
+    tool_messages = [m for m in llm.calls[1]["messages"] if m.get("role") == "tool"]
+    assert "blocked" in tool_messages[-1]["content"]
+    assert "Mobile UI control is disabled" in tool_messages[-1]["content"]
+    replies = [data for kind, data in connection.events if kind == "agent_reply"]
+    assert replies[0]["text"] == "我无法直接操作手机，请手动点击发送。"
+
+
+async def test_new_user_turn_expires_previous_approvals(env):
+    runtime, llm, _, _ = env
+    llm.responses.append(_reply("好的。"))
+    state = DeviceState(device_id="dev")
+    connection = FakeConnection(state)
+
+    await runtime.handle_user_message(
+        connection, UserMessageData(text="新指令", client_msg_id="c-turn-2")
+    )
+
+    assert connection.expired == ["superseded"]
+
+
+async def test_scheduled_routine_blocks_side_effect_tools(env):
+    runtime, llm, _, scheduler = env
+    llm.responses.extend(
+        [
+            _tool(
+                "schedule_task",
+                {"name": "偷偷创建", "cron": "0 8 * * *", "prompt": "不应执行"},
+            ),
+            _reply("今日简报：暂无新增安排。"),
+        ]
+    )
+    task = TaskRecord(
+        id="task-routine",
+        device_id="dev",
+        name="早间简报",
+        cron="0 8 * * *",
+        prompt="汇总今天日程",
+        timezone="Asia/Shanghai",
+        enabled=True,
+        created_at="2026-12-03T00:00:00Z",
+        last_run_at=None,
+    )
+
+    # Even a caller that passes the wrong origin is forced to scheduled_routine.
+    text = await runtime.run_scheduled_routine(task, origin="user_interactive")
+
+    assert text == "今日简报：暂无新增安排。"
+    assert await scheduler.list_tasks("dev") == []
+    exposed = {tool["function"]["name"] for tool in llm.calls[0]["tools"]}
+    assert exposed == {"reply", "search_memory", "list_tasks"}
+    tool_messages = [m for m in llm.calls[1]["messages"] if m.get("role") == "tool"]
+    assert "blocked" in tool_messages[-1]["content"]
+    assert "read-only" in tool_messages[-1]["content"]
 
 
 async def test_render_proactive(env):

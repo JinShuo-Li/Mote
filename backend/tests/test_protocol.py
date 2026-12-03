@@ -3,6 +3,7 @@ import json
 import pytest
 
 from dot_agent.protocol import (
+    ActionResultData,
     ActionSpec,
     ProtocolError,
     normalize_screen_context,
@@ -60,3 +61,9 @@ def test_action_spec_validation():
         ActionSpec(type="swipe", start_x=1, start_y=2, end_x=3)
     with pytest.raises(ValueError):
         ActionSpec(type="input_text")
+
+
+
+def test_action_result_accepts_unsupported():
+    result = ActionResultData(action_id="act-1", status="unsupported")
+    assert result.status == "unsupported"

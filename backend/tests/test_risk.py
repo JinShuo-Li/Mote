@@ -1,5 +1,13 @@
+from datetime import UTC, datetime, timedelta
+
 from dot_agent.protocol import ActionSpec, ForegroundApp, NodeCenter, ScreenContext, UINode
-from dot_agent.risk import RiskLevel, assess_action, display_action
+from dot_agent.risk import (
+    RiskLevel,
+    approval_expires_at,
+    assess_action,
+    display_action,
+    is_approval_expired,
+)
 
 
 def _screen(app_name: str = "微信", package: str = "com.tencent.mm") -> ScreenContext:
@@ -100,3 +108,12 @@ def test_search_submit_is_low():
     )
     action = ActionSpec(type="input_text", text="杭州天气", submit=True)
     assert assess_action(action, screen).level is RiskLevel.LOW
+
+
+
+def test_approval_expiry_helpers():
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    expires = approval_expires_at(60, now=now)
+    assert expires == now + timedelta(seconds=60)
+    assert not is_approval_expired(expires, now=now + timedelta(seconds=59))
+    assert is_approval_expired(expires, now=expires)

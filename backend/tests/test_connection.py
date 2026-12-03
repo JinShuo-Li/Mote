@@ -4,7 +4,13 @@ from typing import Any
 import pytest
 
 from dot_agent.config import Settings
-from dot_agent.connection import Connection, ConnectionClosed, ConnectionManager
+from dot_agent.connection import (
+    ApprovalExpired,
+    ApprovalTimeout,
+    Connection,
+    ConnectionClosed,
+    ConnectionManager,
+)
 from dot_agent.protocol import ActionResultData, ActionSpec, HelloData
 from dot_agent.risk import RiskAssessment, RiskLevel
 
@@ -104,6 +110,67 @@ async def test_approval_roundtrip(settings):
     request_id = frame["data"]["request_id"]
     conn.resolve_approval(request_id, True)
     assert await task is True
+    await manager.unbind(conn)
+
+
+async def test_approval_timeout_expires_and_notifies():
+    settings = Settings(_env_file=None, approval_timeout_seconds=1)
+    manager = ConnectionManager(settings)
+    ws = FakeWebSocket()
+    conn = Connection(ws, settings, manager)
+    await manager.bind(conn, HelloData(device_id="dev"))
+
+    risk = RiskAssessment(RiskLevel.HIGH, "确认发送", "敏感操作")
+    task = asyncio.create_task(
+        conn.request_approval(
+            ActionSpec(type="tap", x=1, y=2, target_text="发送"),
+            risk,
+            None,
+            turn_id="turn-timeout",
+        )
+    )
+    request = await _wait_for_type(ws, "approval_request")
+    assert request["data"]["turn_id"] == "turn-timeout"
+    assert request["data"]["timeout_s"] == 1
+
+    with pytest.raises(ApprovalTimeout):
+        await task
+    expired = [frame for frame in ws.sent if frame["type"] == "approval_expired"]
+    assert expired
+    assert expired[-1]["data"]["request_id"] == request["data"]["request_id"]
+    assert expired[-1]["data"]["turn_id"] == "turn-timeout"
+    assert expired[-1]["data"]["reason"] == "timeout"
+    assert expired[-1]["seq"] > request["seq"]
+    await manager.unbind(conn)
+
+
+async def test_new_turn_expires_pending_approval(settings):
+    manager = ConnectionManager(settings)
+    ws = FakeWebSocket()
+    conn = Connection(ws, settings, manager)
+    await manager.bind(conn, HelloData(device_id="dev"))
+
+    risk = RiskAssessment(RiskLevel.HIGH, "确认发送", "敏感操作")
+    task = asyncio.create_task(
+        conn.request_approval(
+            ActionSpec(type="tap", x=1, y=2, target_text="发送"),
+            risk,
+            None,
+            turn_id="turn-old",
+        )
+    )
+    request = await _wait_for_type(ws, "approval_request")
+
+    assert await conn.expire_approvals(reason="superseded") == 1
+    with pytest.raises(ApprovalExpired) as excinfo:
+        await task
+    assert excinfo.value.reason == "superseded"
+
+    expired = [frame for frame in ws.sent if frame["type"] == "approval_expired"]
+    assert expired[-1]["data"]["request_id"] == request["data"]["request_id"]
+    assert expired[-1]["data"]["turn_id"] == "turn-old"
+    assert expired[-1]["data"]["reason"] == "superseded"
+    assert conn.resolve_approval(request["data"]["request_id"], True) is False
     await manager.unbind(conn)
 
 
