@@ -38,6 +38,12 @@ class Settings(BaseSettings):
         validation_alias="DEEPSEEK_REASONING_MODEL",
     )
 
+    # Security posture (v1): mobile UI automation is off by default and
+    # scheduled routines are read-only unless explicitly relaxed.
+    enable_mobile_ui_control: bool = False
+    approval_timeout_seconds: int = Field(default=60, ge=1, le=3600)
+    scheduler_read_only: bool = True
+
     llm_timeout_s: float = 60.0
     llm_max_tokens: int = 2048
     fast_reasoning_effort: str = "low"
@@ -47,7 +53,6 @@ class Settings(BaseSettings):
 
     heartbeat_interval_s: float = 25.0
     heartbeat_timeout_s: float = 70.0
-    approval_timeout_s: float = 120.0
     outbox_limit: int = 50
     ws_max_message_bytes: int = 262_144
     ui_max_nodes: int = 160

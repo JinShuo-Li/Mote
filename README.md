@@ -24,9 +24,19 @@ The phone never runs a local LLM. The backend keeps one long-lived WebSocket per
 
 The **backend and WebSocket protocol are implemented and deployed**; the Android client is the next milestone. The capabilities below are live on the backend side and exercised by the test suite and end-to-end WebSocket runs.
 
+## V1 security posture
+
+The first release deliberately keeps execution on the Raspberry Pi side:
+
+- **Mobile UI control is disabled by default** (`DOT_ENABLE_MOBILE_UI_CONTROL=false`). UI tools are removed from the model and blocked again in the dispatcher; no `action` frames reach the phone.
+- **Scheduled routines are read-only** (`DOT_SCHEDULER_READ_ONLY=true`). They may use memory/status lookups and produce a briefing, but cannot mutate state or control the phone.
+- **Approvals expire** after `DOT_APPROVAL_TIMEOUT_SECONDS` (default 60s) and are bound to a `turn_id`; a new user instruction invalidates pending approvals from the previous turn.
+
+See [`backend/README.md`](backend/README.md) for the full policy.
+
 ## What works today
 
-- **Screen-aware actions** — the agent receives a compact UI node tree (text, description, clickable/editable, center `x/y`) and operates through `tap`, `swipe`, `input_text`, `back`, `home`, `open_app`.
+- **Screen-aware actions (gated)** — when explicitly enabled, the agent receives a compact UI node tree (text, description, clickable/editable, center `x/y`) and operates through `tap`, `swipe`, `input_text`, `back`, `home`, `open_app`. With the default configuration these tools are not exposed at all.
 - **Dual-model routing** — short, screen-local instructions go to `deepseek-v4.1-flash` (low reasoning effort, seconds); long or multi-step requests go to `deepseek-v4-pro`.
 - **Human approval for risky actions** — payment, transfer, sending messages, deletion, privacy/authorization, and system changes trigger an `approval_request` before anything is executed. `input_text` with `submit=true` also requires approval unless the field is clearly a search box.
 - **Single-device WebSocket** — heartbeat, ACK, outbox replay, session recovery after reconnect or server restart, and proactive pushes while offline.

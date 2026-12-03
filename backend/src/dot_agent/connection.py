@@ -189,7 +189,7 @@ class Connection:
         screen: ScreenContext | None,
         summary: str = "",
     ) -> bool:
-        timeout = self.settings.approval_timeout_s
+        timeout = self.settings.approval_timeout_seconds
         request_id = new_message_id("apr")
         future: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._pending_approvals[request_id] = future
