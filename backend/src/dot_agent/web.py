@@ -23,7 +23,7 @@ from dot_agent.config import Settings
 
 logger = logging.getLogger(__name__)
 
-USER_AGENT = "DotAgent/0.1 (+https://github.com/JinShuo-Li/dot-agent)"
+USER_AGENT = "DotAgent/0.1 (+https://github.com/JinShuo-Li/Mote)"
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 ALLOWED_CONTENT_TYPES = (
     "text/html",

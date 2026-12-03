@@ -1,6 +1,6 @@
 [Unit]
 Description=Dot Agent backend (FastAPI + WebSocket)
-Documentation=https://github.com/JinShuo-Li/dot-agent
+Documentation=https://github.com/JinShuo-Li/Mote
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=60

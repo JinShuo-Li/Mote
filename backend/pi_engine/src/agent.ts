@@ -75,7 +75,7 @@ export async function runAgent(request: RunRequest): Promise<RunResult> {
     identity: {
       attribution: {
         name: "dot-agent",
-        url: "https://github.com/JinShuo-Li/dot-agent",
+        url: "https://github.com/JinShuo-Li/Mote",
       },
     },
     toolExecution: "sequential",
