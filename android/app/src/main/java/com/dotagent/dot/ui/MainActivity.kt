@@ -18,31 +18,45 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -50,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +76,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.dotagent.dot.DotRuntime
 import com.dotagent.dot.accessibility.DotAccessibilityService
 import com.dotagent.dot.data.ServerPresets
 import com.dotagent.dot.dotRuntime
@@ -70,6 +86,7 @@ import com.dotagent.dot.service.DotForegroundService
 import com.dotagent.dot.service.DotNotificationManager
 import com.dotagent.dot.state.ApprovalPhase
 import com.dotagent.dot.state.ApprovalPolicy
+import com.dotagent.dot.state.ApprovalUiState
 import com.dotagent.dot.state.ChatMessage
 import com.dotagent.dot.ui.theme.DotTheme
 import com.dotagent.dot.voice.VoiceInputActivity
@@ -104,20 +121,275 @@ class MainActivity : ComponentActivity() {
 private fun MainScreen(permissionVersion: Int) {
     val context = LocalContext.current
     val runtime = context.dotRuntime
-    val config by runtime.settings.config.collectAsState()
     val connection by runtime.client.status.collectAsState()
+    val agentStatus by runtime.state.agentStatus.collectAsState()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { AppHeader(connection.state, agentStatus.state) },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                NavigationBarItem(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                    label = { Text("对话") },
+                )
+                NavigationBarItem(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
+                    label = { Text("历史") },
+                )
+                NavigationBarItem(
+                    selected = tab == 2,
+                    onClick = { tab = 2 },
+                    icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                    label = { Text("设置") },
+                )
+            }
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            when (tab) {
+                0 -> ChatTab(runtime)
+                1 -> HistoryTab(runtime)
+                else -> SettingsTab(runtime, permissionVersion)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppHeader(link: LinkState, agent: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "Dot",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                "你的随身 AI 助手",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        StatusPill(link, agent)
+    }
+}
+
+@Composable
+private fun ChatTab(runtime: DotRuntime) {
     val messages by runtime.state.messages.collectAsState()
-    val logs by runtime.state.logs.collectAsState()
+    val connection by runtime.client.status.collectAsState()
     val agentStatus by runtime.state.agentStatus.collectAsState()
     val approval by runtime.state.approval.collectAsState()
-    val latestPush by runtime.state.latestPush.collectAsState()
-    val voiceDraft by runtime.state.voiceDraft.collectAsState()
-
-    var serverUrl by remember { mutableStateOf(config.serverUrl) }
-    var authToken by remember { mutableStateOf(config.authToken) }
     var draft by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf("") }
     var approvalNow by remember { mutableStateOf(Instant.now()) }
+    val listState = rememberLazyListState()
+    val connected = connection.state == LinkState.READY || connection.state == LinkState.CONNECTED
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.size - 1)
+        }
+    }
+    LaunchedEffect(approval?.request?.requestId, approval?.request?.turnId, approval?.phase) {
+        val active = approval ?: return@LaunchedEffect
+        if (active.phase != ApprovalPhase.ACTIVE) return@LaunchedEffect
+        while (true) {
+            approvalNow = Instant.now()
+            if (!approvalNow.isBefore(active.expiresAt)) {
+                runtime.expireApproval(active.request.requestId, active.request.turnId)
+                break
+            }
+            delay(200)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            approval?.let { current ->
+                item {
+                    ApprovalCard(
+                        current = current,
+                        approvalNow = approvalNow,
+                        onApprove = { runtime.respondToApproval(approved = true) },
+                        onDeny = { runtime.respondToApproval(approved = false) },
+                    )
+                }
+            }
+            if (messages.isEmpty()) {
+                item {
+                    EmptyState(
+                        title = "开始和 Dot 对话",
+                        detail = "可以问天气、让它记住偏好，或让它操作当前屏幕。",
+                    )
+                }
+            }
+            items(messages.takeLast(100)) { message ->
+                MessageBubble(message)
+            }
+            if (localError.isNotBlank()) {
+                item { Text(localError, color = MaterialTheme.colorScheme.error) }
+            }
+        }
+        Composer(
+            draft = draft,
+            onDraftChange = { draft = it },
+            connected = connected,
+            agentState = agentStatus.state,
+            onSend = {
+                try {
+                    if (runtime.sendMessage(draft)) draft = ""
+                } catch (error: IllegalArgumentException) {
+                    localError = error.message ?: "消息无效"
+                }
+            },
+            onStop = { runtime.cancelActiveTask() },
+        )
+    }
+}
+
+@Composable
+private fun Composer(
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    connected: Boolean,
+    agentState: String,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val context = LocalContext.current
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        shadowElevation = 6.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = onDraftChange,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("告诉 Dot 你想做什么…") },
+                shape = RoundedCornerShape(18.dp),
+                minLines = 1,
+                maxLines = 4,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = connected,
+                    onClick = onSend,
+                    modifier = Modifier.weight(1f),
+                ) { Text("发送") }
+                OutlinedButton(
+                    enabled = connected,
+                    onClick = {
+                        context.startActivity(Intent(context, VoiceInputActivity::class.java))
+                    },
+                ) { Text("语音") }
+                OutlinedButton(
+                    enabled = agentState != "idle",
+                    onClick = onStop,
+                ) { Text("停止") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryTab(runtime: DotRuntime) {
+    val messages by runtime.state.messages.collectAsState()
+    val groups = remember(messages) {
+        messages.groupBy { it.timestamp.take(10) }.toSortedMap(compareByDescending { it })
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "历史记录",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "保存在本机 · ${messages.size} 条",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(
+                enabled = messages.isNotEmpty(),
+                onClick = { runtime.state.clearHistory() },
+            ) { Text("清空") }
+        }
+        if (messages.isEmpty()) {
+            EmptyState(
+                title = "还没有历史记录",
+                detail = "对话和主动简报会自动保存在这里。",
+                modifier = Modifier.padding(18.dp),
+            )
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                groups.forEach { (date, items) ->
+                    item {
+                        Text(
+                            date,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+                        )
+                    }
+                    items(items) { message -> MessageBubble(message) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsTab(runtime: DotRuntime, permissionVersion: Int) {
+    val context = LocalContext.current
+    val config by runtime.settings.config.collectAsState()
+    val connection by runtime.client.status.collectAsState()
+    val agentStatus by runtime.state.agentStatus.collectAsState()
+    val logs by runtime.state.logs.collectAsState()
+    var serverUrl by remember { mutableStateOf(config.serverUrl) }
+    var authToken by remember { mutableStateOf(config.authToken) }
+    var localError by remember { mutableStateOf("") }
     var screenContext by remember { mutableStateOf(runtime.settings.screenContextEnabled) }
     var uiControl by remember { mutableStateOf(runtime.settings.uiControlEnabled) }
     val accessibilityActive = DotAccessibilityService.instance != null
@@ -137,96 +409,23 @@ private fun MainScreen(permissionVersion: Int) {
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { }
-
     LaunchedEffect(config) {
         serverUrl = config.serverUrl
         authToken = config.authToken
-    }
-    LaunchedEffect(voiceDraft) {
-        if (voiceDraft.isNotEmpty()) draft = voiceDraft
-    }
-    LaunchedEffect(approval?.request?.requestId, approval?.request?.turnId, approval?.phase) {
-        val active = approval ?: return@LaunchedEffect
-        if (active.phase != ApprovalPhase.ACTIVE) return@LaunchedEffect
-        while (true) {
-            approvalNow = Instant.now()
-            if (!approvalNow.isBefore(active.expiresAt)) {
-                runtime.expireApproval(active.request.requestId, active.request.turnId)
-                break
-            }
-            delay(200)
-        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Dot",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    "你的随身 AI 助手",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            StatusPill(connection.state, agentStatus.state)
-        }
-
-        approval?.let { current ->
-            SectionCard(
-                title = "高危操作审批",
-                subtitle = current.phase.asChinese(),
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.25f),
-            ) {
-                Text(current.request.title, fontWeight = FontWeight.SemiBold)
-                Text(current.request.reason)
-                if (!current.request.summary.isNullOrBlank()) Text(current.request.summary.orEmpty())
-                Text(
-                    "待执行动作：${ApprovalPolicy.describeAction(current.request.action)}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    "request_id：${current.request.requestId}\nturn_id：${current.request.turnId}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Text("expires_at：${current.request.expiresAt}", style = MaterialTheme.typography.bodySmall)
-                if (current.phase == ApprovalPhase.ACTIVE) {
-                    val remaining = ApprovalPolicy.remainingSeconds(current.expiresAt, approvalNow)
-                    Text(
-                        "剩余 ${remaining}s · 到期自动拒绝",
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { runtime.respondToApproval(approved = true) }) {
-                            Text("批准（仅本次）")
-                        }
-                        OutlinedButton(onClick = { runtime.respondToApproval(approved = false) }) {
-                            Text("拒绝")
-                        }
-                    }
-                } else if (current.message.isNotBlank()) {
-                    Text(current.message)
-                }
-            }
-        }
+        Text(
+            "设置",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
 
         SectionCard(title = "权限与常驻服务") {
             InfoRow("悬浮窗", if (overlayGranted) "已授权" else "未授权", overlayGranted)
@@ -243,9 +442,7 @@ private fun MainScreen(permissionVersion: Int) {
                     } else {
                         DotForegroundService.start(context, DotForegroundService.ACTION_SHOW_OVERLAY)
                     }
-                }) {
-                    Text(if (overlayGranted) "显示悬浮球" else "开启悬浮窗")
-                }
+                }) { Text(if (overlayGranted) "显示悬浮球" else "开启悬浮窗") }
                 OutlinedButton(onClick = {
                     if (Build.VERSION.SDK_INT >= 33) {
                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -256,9 +453,7 @@ private fun MainScreen(permissionVersion: Int) {
                             },
                         )
                     }
-                }) {
-                    Text("通知权限")
-                }
+                }) { Text("通知权限") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { DotForegroundService.start(context) }) { Text("启动服务") }
@@ -337,11 +532,6 @@ private fun MainScreen(permissionVersion: Int) {
                     Text("默认 :8787")
                 }
             }
-            Text(
-                "树莓派示例：${ServerPresets.TAILSCALE_EXAMPLE}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             if (localError.isNotBlank()) {
                 Text(localError, color = MaterialTheme.colorScheme.error)
             }
@@ -363,81 +553,8 @@ private fun MainScreen(permissionVersion: Int) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            InfoRow("Agent", agentStatus.state, agentStatus.state == "idle")
         }
 
-        latestPush?.let { push ->
-            SectionCard(
-                title = push.title.ifBlank { "Dot 主动简报" },
-                subtitle = "类型：${push.kind}",
-            ) {
-                MarkdownMessage(push.text)
-            }
-        }
-
-        SectionCard(title = "发送指令", subtitle = "文字或系统语音转写") {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("告诉 Dot 你想做什么…") },
-                shape = RoundedCornerShape(18.dp),
-                minLines = 2,
-                maxLines = 4,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    enabled = connected,
-                    onClick = {
-                        try {
-                            if (runtime.sendMessage(draft)) draft = ""
-                        } catch (error: IllegalArgumentException) {
-                            localError = error.message ?: "消息无效"
-                        }
-                    },
-                ) { Text("发送") }
-                OutlinedButton(
-                    enabled = connected,
-                    onClick = { context.startActivity(Intent(context, VoiceInputActivity::class.java)) },
-                ) { Text("语音") }
-                OutlinedButton(
-                    enabled = agentStatus.state != "idle",
-                    onClick = { runtime.cancelActiveTask() },
-                ) { Text("停止") }
-            }
-            Text(
-                "只下发最终回复；思考与执行进度由状态实时展示。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "最近对话",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                "${messages.size} 条",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (messages.isEmpty()) {
-            Text(
-                "暂无消息",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        messages.takeLast(20).forEach { message -> MessageBubble(message) }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
         SectionCard(title = "调试日志", subtitle = "自动脱敏") {
             SelectionContainer {
                 Text(
@@ -449,7 +566,65 @@ private fun MainScreen(permissionVersion: Int) {
                 )
             }
         }
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun ApprovalCard(
+    current: ApprovalUiState,
+    approvalNow: Instant,
+    onApprove: () -> Unit,
+    onDeny: () -> Unit,
+) {
+    SectionCard(
+        title = "高危操作审批",
+        subtitle = current.phase.asChinese(),
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.25f),
+    ) {
+        Text(current.request.title, fontWeight = FontWeight.SemiBold)
+        Text(current.request.reason)
+        if (!current.request.summary.isNullOrBlank()) Text(current.request.summary.orEmpty())
+        Text(
+            "待执行动作：${ApprovalPolicy.describeAction(current.request.action)}",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            "request_id：${current.request.requestId}\nturn_id：${current.request.turnId}",
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+        )
+        Text("expires_at：${current.request.expiresAt}", style = MaterialTheme.typography.bodySmall)
+        if (current.phase == ApprovalPhase.ACTIVE) {
+            val remaining = ApprovalPolicy.remainingSeconds(current.expiresAt, approvalNow)
+            Text(
+                "剩余 ${remaining}s · 到期自动拒绝",
+                color = MaterialTheme.colorScheme.error,
+                fontWeight = FontWeight.Medium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onApprove) { Text("批准（仅本次）") }
+                OutlinedButton(onClick = onDeny) { Text("拒绝") }
+            }
+        } else if (current.message.isNotBlank()) {
+            Text(current.message)
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(title: String, detail: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+            detail,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

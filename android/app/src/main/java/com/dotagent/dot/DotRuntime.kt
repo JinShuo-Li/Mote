@@ -3,6 +3,7 @@ package com.dotagent.dot
 import android.content.Context
 import com.dotagent.dot.accessibility.DotAccessibilityService
 import com.dotagent.dot.data.ConnectionConfig
+import com.dotagent.dot.data.HistoryStore
 import com.dotagent.dot.data.SettingsStore
 import com.dotagent.dot.network.DotWebSocketClient
 import com.dotagent.dot.network.protocol.ActionResultData
@@ -18,7 +19,7 @@ import kotlinx.coroutines.launch
 
 class DotRuntime(context: Context) {
     val settings = SettingsStore(context)
-    val state = DotStateStore()
+    val state = DotStateStore(HistoryStore(context))
     val client = DotWebSocketClient(settings, BuildConfig.VERSION_NAME)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

@@ -1,5 +1,6 @@
 package com.dotagent.dot.state
 
+import com.dotagent.dot.data.HistoryStore
 import com.dotagent.dot.network.protocol.AgentStatusData
 import com.dotagent.dot.network.protocol.ApprovalRequestData
 import com.dotagent.dot.network.protocol.ProactivePushData
@@ -7,10 +8,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
 import java.time.Instant
 
 enum class DotVisualState { IDLE, BUSY, ATTENTION }
 
+@Serializable
 data class ChatMessage(
     val id: String,
     val text: String,
@@ -33,8 +36,8 @@ data class ApprovalUiState(
     val message: String = "",
 )
 
-class DotStateStore {
-    private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
+class DotStateStore(private val history: HistoryStore? = null) {
+    private val _messages = MutableStateFlow(history?.load() ?: emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
 
     private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
@@ -62,8 +65,14 @@ class DotStateStore {
 
     fun addMessage(message: ChatMessage) {
         _messages.update { current ->
-            if (current.any { it.id == message.id }) current else (current + message).takeLast(100)
+            if (current.any { it.id == message.id }) current else (current + message).takeLast(300)
         }
+        history?.save(_messages.value)
+    }
+
+    fun clearHistory() {
+        _messages.value = emptyList()
+        history?.clear()
     }
 
     fun addLog(message: String) {
