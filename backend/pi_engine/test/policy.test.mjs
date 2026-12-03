@@ -13,48 +13,62 @@ const bridge = new PiBridge({
   timeoutMs: 1000,
 });
 
-function names(policy) {
-  return new Set(buildTools(policy, bridge, () => {}).map((tool) => tool.name));
-}
+const MANIFEST = [
+  {
+    name: "reply",
+    description: "向用户发送最终回复",
+    parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+  },
+  {
+    name: "search_memory",
+    description: "搜索记忆",
+    parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+  },
+  {
+    name: "remember",
+    description: "记住偏好",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    name: "tap",
+    description: "点击",
+    parameters: { type: "object", properties: {} },
+  },
+];
 
-test("interactive with mobile disabled has no UI tools", () => {
-  const toolNames = names({ mobile_ui: false, read_only: false, origin: "user_interactive" });
-  assert.equal(toolNames.has("tap"), false);
-  assert.equal(toolNames.has("open_app"), false);
-  assert.equal(toolNames.has("remember"), true);
+test("tools are built from the Python manifest", () => {
+  const tools = buildTools(MANIFEST, bridge, () => {});
+  assert.deepEqual(
+    tools.map((tool) => tool.name),
+    ["reply", "search_memory", "remember", "tap"],
+  );
+  assert.equal(tools[0].description, "向用户发送最终回复");
 });
 
-test("interactive with mobile enabled exposes UI tools", () => {
-  const toolNames = names({ mobile_ui: true, read_only: false, origin: "user_interactive" });
-  for (const name of ["tap_node", "tap", "swipe", "input_text", "back", "home", "open_app"]) {
-    assert.equal(toolNames.has(name), true, name);
-  }
-});
-
-test("web tools are exposed only when enabled", () => {
-  const withoutWeb = names({ mobile_ui: false, read_only: false, web: false, origin: "user_interactive" });
-  assert.equal(withoutWeb.has("web_search"), false);
-  const withWeb = names({ mobile_ui: false, read_only: false, web: true, origin: "user_interactive" });
-  assert.equal(withWeb.has("web_search"), true);
-  assert.equal(withWeb.has("web_fetch"), true);
-});
-
-test("scheduled read-only routine only gets read-only tools", () => {
-  const toolNames = names({ mobile_ui: true, read_only: true, origin: "scheduled_routine" });
-  assert.deepEqual([...toolNames].sort(), ["list_tasks", "reply", "search_memory"]);
-});
-
-test("scheduled routine never gets UI tools even when read-only is relaxed", () => {
-  const toolNames = names({ mobile_ui: true, read_only: false, origin: "scheduled_routine" });
-  assert.equal(toolNames.has("tap"), false);
-  assert.equal(toolNames.has("schedule_task"), true);
+test("reply terminates and reports the text", async () => {
+  let replied = "";
+  const reply = buildTools(MANIFEST, bridge, (text) => {
+    replied = text;
+  })[0];
+  const result = await reply.execute("call-1", { text: "你好" });
+  assert.equal(replied, "你好");
+  assert.equal(result.terminate, true);
 });
 
 test("allowedToolNames applies defense in depth", () => {
-  const policy = { mobile_ui: true, read_only: true, origin: "scheduled_routine" };
-  const tools = buildTools(policy, bridge, () => {});
-  const allowed = allowedToolNames(policy, tools);
-  assert.equal(allowed.has("tap"), false);
-  assert.equal(allowed.has("remember"), false);
-  assert.equal(allowed.has("reply"), true);
+  const tools = buildTools(MANIFEST, bridge, () => {});
+  const routine = allowedToolNames(
+    { mobile_ui: true, read_only: true, origin: "scheduled_routine" },
+    tools,
+  );
+  assert.equal(routine.has("tap"), false);
+  assert.equal(routine.has("remember"), false);
+  assert.equal(routine.has("reply"), true);
+
+  const relaxed = allowedToolNames(
+    { mobile_ui: true, read_only: false, origin: "scheduled_routine" },
+    tools,
+  );
+  assert.equal(relaxed.has("tap"), false);
+  assert.equal(relaxed.has("remember"), true);
 });

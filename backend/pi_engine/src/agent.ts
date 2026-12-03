@@ -58,7 +58,7 @@ export async function runAgent(request: RunRequest): Promise<RunResult> {
   let replyText = "";
   let lastAssistantText = "";
   let toolCalls = 0;
-  const tools = buildTools(request.policy, bridge, (text) => {
+  const tools = buildTools(request.tools ?? [], bridge, (text) => {
     replyText = text;
   });
   const allowed = allowedToolNames(request.policy, tools);

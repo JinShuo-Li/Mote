@@ -77,6 +77,18 @@ function validateRunRequest(value: unknown): RunRequest {
   if (policy.origin !== "user_interactive" && policy.origin !== "scheduled_routine") {
     throw new Error("invalid policy.origin");
   }
+  if (!Array.isArray(request.tools)) throw new Error("tools must be an array");
+  for (const tool of request.tools) {
+    if (
+      !tool ||
+      typeof tool.name !== "string" ||
+      !tool.name ||
+      typeof tool.description !== "string" ||
+      typeof tool.parameters !== "object"
+    ) {
+      throw new Error("each tool needs name, description and parameters");
+    }
+  }
   return request as RunRequest;
 }
 
