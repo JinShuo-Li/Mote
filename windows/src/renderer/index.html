@@ -74,15 +74,40 @@
       border: none;
       background: transparent;
       text-align: left;
-      padding: 10px 12px;
+      padding: 8px 10px 8px 12px;
       border-radius: 12px;
       cursor: pointer;
       font-family: inherit;
       color: var(--md-text);
       display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .conv-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
       flex-direction: column;
       gap: 2px;
     }
+    .conv-del {
+      border: none;
+      background: transparent;
+      color: var(--md-text-muted);
+      cursor: pointer;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      opacity: 0;
+      flex-shrink: 0;
+    }
+    .conv-item:hover .conv-del { opacity: 1; }
+    .conv-del:hover { background: var(--md-error-bg); color: var(--md-error); }
     .conv-item:hover { background: rgba(26, 115, 232, 0.06); }
     .conv-item.active {
       background: var(--md-surface);
@@ -613,21 +638,35 @@
       // Conversations
       convList.innerHTML = "";
       for (const c of state.conversations || []) {
-        const btn = document.createElement("button");
-        btn.className = "conv-item" + (c.id === state.activeConversationId ? " active" : "");
+        const row = document.createElement("div");
+        row.className = "conv-item" + (c.id === state.activeConversationId ? " active" : "");
+        const info = document.createElement("div");
+        info.className = "conv-info";
         const t = document.createElement("div");
         t.className = "conv-title";
         t.textContent = c.title || "Conversation";
         const m = document.createElement("div");
         m.className = "conv-meta";
         m.textContent = `${c.count || 0} msgs`;
-        btn.appendChild(t);
-        btn.appendChild(m);
-        btn.addEventListener("click", () => {
+        info.appendChild(t);
+        info.appendChild(m);
+        row.appendChild(info);
+
+        const del = document.createElement("button");
+        del.className = "conv-del";
+        del.title = "Delete conversation";
+        del.textContent = "✕";
+        del.addEventListener("click", (e) => {
+          e.stopPropagation();
+          window.moteApi.deleteConversation(c.id);
+        });
+        row.appendChild(del);
+
+        row.addEventListener("click", () => {
           window.moteApi.selectConversation(c.id);
           switchTab("chat");
         });
-        convList.appendChild(btn);
+        convList.appendChild(row);
       }
 
       // Messages
@@ -773,7 +812,13 @@
     disconnectBtn.addEventListener("click", () => window.moteApi.disconnect());
     syncHistoryBtn.addEventListener("click", () => window.moteApi.syncConversations());
     refreshDiagBtn.addEventListener("click", () => window.moteApi.refreshDiagnostics());
-    clearHistoryBtn.addEventListener("click", () => window.moteApi.clearHistory());
+    clearHistoryBtn.addEventListener("click", async () => {
+      await window.moteApi.clearHistory();
+      clearHistoryBtn.textContent = "Cleared ✓";
+      setTimeout(() => {
+        clearHistoryBtn.textContent = "Clear All History";
+      }, 1800);
+    });
 
     window.moteApi.getState().then(render);
     window.moteApi.onStateUpdate(render);

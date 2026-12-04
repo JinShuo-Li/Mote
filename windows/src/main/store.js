@@ -166,6 +166,14 @@ class AppStore {
     this._save();
   }
 
+  deleteConversation(conversationId) {
+    this.data.messages = this.data.messages.filter((m) => m.conversationId !== conversationId);
+    if (this.data.activeConversationId === conversationId) {
+      this.data.activeConversationId = `conv-${crypto.randomUUID().slice(0, 8)}`;
+    }
+    this._save();
+  }
+
   getMessages(conversationId) {
     const id = conversationId || this.data.activeConversationId || "default";
     return this.data.messages.filter((m) => m.conversationId === id);

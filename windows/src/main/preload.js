@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld("moteApi", {
   newChat: () => ipcRenderer.invoke("mote:new-chat"),
   selectConversation: (id) => ipcRenderer.invoke("mote:select-conversation", id),
   syncConversations: () => ipcRenderer.invoke("mote:sync-conversations"),
+  deleteConversation: (id) => ipcRenderer.invoke("mote:delete-conversation", id),
   clearHistory: () => ipcRenderer.invoke("mote:clear-history"),
   refreshDiagnostics: () => ipcRenderer.invoke("mote:refresh-diagnostics"),
   openMainWindow: () => ipcRenderer.invoke("mote:open-main"),

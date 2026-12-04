@@ -4,6 +4,7 @@ const {
   app,
   BrowserWindow,
   Menu,
+  Notification,
   Tray,
   ipcMain,
   nativeImage,
@@ -35,6 +36,22 @@ let lastForegroundApp = null;
 let lastSentScreenId = "";
 let screenTimer = null;
 let dragOrigin = null;
+let lastQuickShownAt = 0;
+
+function circleShape(diameter) {
+  const r = diameter / 2;
+  const rects = [];
+  for (let y = 0; y < diameter; y++) {
+    const dy = y + 0.5 - r;
+    const dx = Math.sqrt(Math.max(0, r * r - dy * dy));
+    const left = Math.max(0, Math.floor(r - dx));
+    const right = Math.min(diameter, Math.ceil(r + dx));
+    if (right > left) {
+      rects.push({ x: left, y, width: right - left, height: 1 });
+    }
+  }
+  return rects;
+}
 
 function addLog(message) {
   const entry = { timestamp: new Date().toISOString(), message: String(message).slice(0, 500) };
@@ -217,7 +234,7 @@ function orbBoundsForSaved() {
   const cfg = store.getSettings();
   const display = screen.getPrimaryDisplay();
   const area = display.workArea;
-  const size = 60;
+  const size = 56;
   const x = cfg.orbDockSide === "left" ? area.x : area.x + area.width - size;
   const y = Math.round(area.y + area.height * cfg.orbYRatio);
   return {
@@ -231,24 +248,23 @@ function orbBoundsForSaved() {
 function createOrbWindow() {
   if (!store.getSettings().orbEnabled) return;
   if (orbWindow && !orbWindow.isDestroyed()) {
-    orbWindow.show();
+    orbWindow.showInactive();
     return;
   }
   const bounds = orbBoundsForSaved();
   orbWindow = new BrowserWindow({
     ...bounds,
     frame: false,
-    titleBarStyle: "hidden",
-    thickFrame: false,
     transparent: true,
+    backgroundColor: "#00000000",
     alwaysOnTop: true,
     skipTaskbar: true,
     resizable: false,
     maximizable: false,
     minimizable: false,
-    autoHideMenuBar: true,
     hasShadow: false,
     focusable: false,
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -258,9 +274,11 @@ function createOrbWindow() {
   orbWindow.setMenuBarVisibility(false);
   orbWindow.setAlwaysOnTop(true, "screen-saver");
   orbWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  orbWindow.setShape(circleShape(56));
   orbWindow.loadFile(path.join(__dirname, "..", "renderer", "orb.html"));
   orbWindow.once("ready-to-show", () => {
     if (orbWindow && !orbWindow.isDestroyed()) {
+      orbWindow.setShape(circleShape(56));
       orbWindow.showInactive();
     }
   });
@@ -305,13 +323,11 @@ function toggleQuickWindow() {
       width: 410,
       height: 540,
       frame: false,
-      titleBarStyle: "hidden",
-      thickFrame: false,
       transparent: true,
+      backgroundColor: "#00000000",
       alwaysOnTop: true,
       skipTaskbar: true,
       resizable: false,
-      autoHideMenuBar: true,
       hasShadow: false,
       show: false,
       webPreferences: {
@@ -324,6 +340,7 @@ function toggleQuickWindow() {
     quickWindow.setAlwaysOnTop(true, "screen-saver");
     quickWindow.loadFile(path.join(__dirname, "..", "renderer", "quick.html"));
     quickWindow.on("blur", () => {
+      if (Date.now() - lastQuickShownAt < 300) return;
       if (quickWindow && !quickWindow.isDestroyed() && quickWindow.isVisible()) {
         quickWindow.hide();
         broadcastState();
@@ -334,6 +351,7 @@ function toggleQuickWindow() {
     });
     quickWindow.once("ready-to-show", () => {
       positionQuickWindow();
+      lastQuickShownAt = Date.now();
       quickWindow.show();
       quickWindow.focus();
       unread = false;
@@ -342,6 +360,7 @@ function toggleQuickWindow() {
     return;
   }
   positionQuickWindow();
+  lastQuickShownAt = Date.now();
   quickWindow.show();
   quickWindow.focus();
   unread = false;
@@ -511,9 +530,25 @@ function setupIpc() {
     return buildRendererState();
   });
 
+  ipcMain.handle("mote:delete-conversation", async (_e, conversationId) => {
+    store.deleteConversation(conversationId);
+    remoteConversations = remoteConversations.filter((c) => c.conversation_id !== conversationId);
+    try {
+      await wsClient.httpRequest(`/history?conversation_id=${encodeURIComponent(conversationId)}`, {
+        method: "DELETE",
+      });
+      addLog(`Deleted conversation ${conversationId}.`);
+    } catch (err) {
+      addLog(`Deleted local conversation; server delete failed: ${err.message}`);
+    }
+    broadcastState();
+    return buildRendererState();
+  });
+
   ipcMain.handle("mote:clear-history", async () => {
     store.clearMessages();
     remoteConversations = [];
+    streamingDraft = null;
     try {
       await wsClient.httpRequest("/history", { method: "DELETE" });
       addLog("Cleared local and server history.");
@@ -628,7 +663,17 @@ app.whenReady().then(() => {
     });
     const quickVisible = quickWindow && !quickWindow.isDestroyed() && quickWindow.isVisible();
     const mainFocused = mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused();
-    if (!quickVisible && !mainFocused) unread = true;
+    if (!quickVisible && !mainFocused) {
+      unread = true;
+      if (Notification.isSupported()) {
+        const n = new Notification({
+          title: "Mote",
+          body: String(data.text || "").slice(0, 140),
+        });
+        n.on("click", () => createMainWindow());
+        n.show();
+      }
+    }
     broadcastState();
   });
   wsClient.on("proactive_push", (data) => {
@@ -642,6 +687,14 @@ app.whenReady().then(() => {
       conversationId: convId,
     });
     unread = true;
+    if (Notification.isSupported()) {
+      const n = new Notification({
+        title: data.title || "Mote Briefing",
+        body: String(data.text || "").slice(0, 140),
+      });
+      n.on("click", () => createMainWindow());
+      n.show();
+    }
     broadcastState();
   });
 
