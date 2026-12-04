@@ -185,7 +185,10 @@ class PiAgentRuntime(AgentRuntime):
             "model": choice.model,
             "thinking_level": self.settings.reasoning_effort,
             "system_prompt": system_prompt,
-            "user_text": "Please generate a concise English briefing based on the task above.",
+            "user_text": (
+                "Please generate a concise briefing based on the task above, "
+                "in the same language as the task."
+            ),
             "tools": [tool["function"] for tool in self.tools_for("scheduled_routine")],
             "policy": {
                 "mobile_ui": False,

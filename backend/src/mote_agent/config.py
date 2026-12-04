@@ -42,7 +42,7 @@ class Settings(BaseSettings):
         validation_alias="DEEPSEEK_FAST_MODEL",
     )
     reasoning_model: str = Field(
-        default="deepseek-v4-pro",
+        default="deepseek-v4.1-flash",
         validation_alias="DEEPSEEK_REASONING_MODEL",
     )
 

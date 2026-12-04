@@ -17,6 +17,8 @@ const SENSITIVE_PROCESSES = new Set([
 const OWN_PROCESS_NAMES = new Set(["electron", "mote", "mote-desktop"]);
 
 const PS_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes

@@ -171,7 +171,10 @@ TOOLS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "text": {"type": "string", "description": "Concise English reply for the user"}
+                    "text": {
+                        "type": "string",
+                        "description": "Concise reply in the user's language",
+                    }
                 },
                 "required": ["text"],
             },
@@ -1142,7 +1145,7 @@ class AgentRuntime:
             f"Device: {state.device_id}\n\n"
             "Guidelines:\n"
             f"1. {rule_1}\n"
-            "2. Always call reply with a concise English answer when done; "
+            "2. Always call reply with a concise answer in the same language the user used; "
             "avoid verbose explanations.\n"
             "3. High-risk actions (payments, messaging, deletion, privacy, system changes) "
             "trigger user approval automatically; do not ask again in text.\n"

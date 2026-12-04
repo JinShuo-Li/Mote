@@ -213,12 +213,12 @@ function orbBoundsForSaved() {
   const cfg = store.getSettings();
   const display = screen.getPrimaryDisplay();
   const area = display.workArea;
-  const size = 84;
-  const x = cfg.orbDockSide === "left" ? area.x + 14 : area.x + area.width - size - 14;
+  const size = 60;
+  const x = cfg.orbDockSide === "left" ? area.x : area.x + area.width - size;
   const y = Math.round(area.y + area.height * cfg.orbYRatio);
   return {
     x,
-    y: Math.max(area.y + 12, Math.min(area.y + area.height - size - 12, y)),
+    y: Math.max(area.y + 8, Math.min(area.y + area.height - size - 8, y)),
     width: size,
     height: size,
   };
@@ -234,10 +234,15 @@ function createOrbWindow() {
   orbWindow = new BrowserWindow({
     ...bounds,
     frame: false,
+    titleBarStyle: "hidden",
+    thickFrame: false,
     transparent: true,
     alwaysOnTop: true,
     skipTaskbar: true,
     resizable: false,
+    maximizable: false,
+    minimizable: false,
+    autoHideMenuBar: true,
     hasShadow: false,
     focusable: false,
     webPreferences: {
@@ -246,6 +251,7 @@ function createOrbWindow() {
       nodeIntegration: false,
     },
   });
+  orbWindow.setMenuBarVisibility(false);
   orbWindow.setAlwaysOnTop(true, "screen-saver");
   orbWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   orbWindow.loadFile(path.join(__dirname, "..", "renderer", "orb.html"));
@@ -295,10 +301,13 @@ function toggleQuickWindow() {
       width: 410,
       height: 540,
       frame: false,
+      titleBarStyle: "hidden",
+      thickFrame: false,
       transparent: true,
       alwaysOnTop: true,
       skipTaskbar: true,
       resizable: false,
+      autoHideMenuBar: true,
       hasShadow: false,
       show: false,
       webPreferences: {
@@ -307,6 +316,7 @@ function toggleQuickWindow() {
         nodeIntegration: false,
       },
     });
+    quickWindow.setMenuBarVisibility(false);
     quickWindow.setAlwaysOnTop(true, "screen-saver");
     quickWindow.loadFile(path.join(__dirname, "..", "renderer", "quick.html"));
     quickWindow.on("blur", () => {
@@ -539,7 +549,7 @@ function setupIpc() {
     const display = screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
     const area = display.workArea;
     const dockLeft = b.x + b.width / 2 < area.x + area.width / 2;
-    const targetX = dockLeft ? area.x + 6 : area.x + area.width - b.width - 6;
+    const targetX = dockLeft ? area.x : area.x + area.width - b.width;
     const targetY = Math.max(area.y + 8, Math.min(area.y + area.height - b.height - 8, b.y));
     orbWindow.setPosition(targetX, targetY);
     const yRatio = (targetY - area.y) / Math.max(1, area.height);
