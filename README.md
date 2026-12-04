@@ -1,18 +1,18 @@
-# Dot Agent
+# Mote Agent
 
-A personal, always-on mobile AI agent. **Dot** lives as a floating overlay on Android, reads the current screen through AccessibilityService, and completes tasks by tapping, swiping, typing, and opening apps. All reasoning runs on a Raspberry Pi 5 (or any small server) behind Tailscale, with DeepSeek models via **OpenCode Go**.
+A personal, always-on AI assistant. **Mote** runs on Android (floating overlay + optional AccessibilityService) and Windows (Google Material 3 desktop app + floating orb + read-only screen context), backed by a Raspberry Pi 5 (or any small server) behind Tailscale with DeepSeek models via **OpenCode Go**.
 
-The phone never runs a local LLM. The backend keeps one long-lived WebSocket per device, persists memory in SQLite, and pushes scheduled briefings proactively.
+Clients never run a local LLM. The backend keeps one long-lived WebSocket per device, persists memory in SQLite, and pushes scheduled briefings proactively.
 
 ```text
 ┌──────────────────────────────┐        WebSocket JSON         ┌──────────────────────────────┐
-│ Android — Dot overlay        │  ◀─────────────────────────▶  │ Raspberry Pi 5 / backend     │
+│ Android / Windows — Mote     │  ◀─────────────────────────▶  │ Raspberry Pi 5 / backend     │
 │                              │   protocol/schema.md          │                              │
-│ • floating Dot bubble        │                               │ • FastAPI + uvicorn          │
-│ • AccessibilityService       │   ui_tree / action_result     │ • WebSocket gateway          │
-│   screen parser + executor   │   approval_response           │ • ReAct agent + tools        │
-│ • voice → text (on device)   │                               │ • DeepSeek fast / reasoning  │
-│ • approval dialogs           │   agent_reply / action        │ • SQLite + FTS5 memory       │
+│ • floating Mote orb & panel  │                               │ • FastAPI + uvicorn          │
+│ • screen context (optional)  │   ui_tree / action_result     │ • WebSocket gateway          │
+│ • Android UI actions (gated) │   approval_response           │ • ReAct agent + tools        │
+│ • Windows: read-only screen  │                               │ • DeepSeek fast / reasoning  │
+│   (no mouse/keyboard input)  │   agent_reply / action        │ • SQLite + FTS5 memory       │
 │                              │   approval_request / push     │ • APScheduler proactive jobs │
 └──────────────────────────────┘                               └──────────────┬───────────────┘
                                                                               │
