@@ -23,10 +23,38 @@ export interface BridgeContext {
   userText: string;
   timeoutMs: number;
   statusUrl?: string;
+  deltaUrl?: string;
+  replyTo?: string;
+  conversationId?: string;
 }
 
 export class PiBridge {
   constructor(private readonly context: BridgeContext) {}
+
+  /** Best-effort streaming text delta forwarded to the client. */
+  async delta(text: string, reset = false): Promise<void> {
+    if (!this.context.deltaUrl || !text) return;
+    try {
+      await fetch(this.context.deltaUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Pi-Engine-Token": this.context.token,
+        },
+        body: JSON.stringify({
+          device_id: this.context.deviceId,
+          turn_id: this.context.turnId,
+          conversation_id: this.context.conversationId || "default",
+          reply_to: this.context.replyTo || null,
+          delta: text,
+          reset,
+        }),
+        signal: AbortSignal.timeout(3000),
+      });
+    } catch {
+      // Streaming is best-effort; final agent_reply is still persisted and delivered.
+    }
+  }
 
   /** Best-effort progress ping shown as `agent_status` on the phone. */
   async status(tool: string): Promise<void> {

@@ -29,6 +29,8 @@ export interface RunRequest {
   bridge_url: string;
   bridge_token: string;
   status_url?: string;
+  delta_url?: string;
+  reply_to?: string;
   timeout_ms?: number;
 }
 

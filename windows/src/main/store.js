@@ -24,6 +24,7 @@ class AppStore {
       lastReceivedSeq: 0,
       sessionId: "",
       screenContextEnabled: false,
+      thinkingEffort: "low",
       orbEnabled: true,
       orbDockSide: "right",
       orbYRatio: 0.35,
@@ -89,6 +90,9 @@ class AppStore {
       lastReceivedSeq: this.data.lastReceivedSeq || 0,
       sessionId: this.data.sessionId || "",
       screenContextEnabled: Boolean(this.data.screenContextEnabled),
+      thinkingEffort: ["off", "low", "medium", "high"].includes(this.data.thinkingEffort)
+        ? this.data.thinkingEffort
+        : "low",
       orbEnabled: this.data.orbEnabled !== false,
       orbDockSide: this.data.orbDockSide === "left" ? "left" : "right",
       orbYRatio: typeof this.data.orbYRatio === "number" ? this.data.orbYRatio : 0.35,
@@ -105,6 +109,13 @@ class AppStore {
   setScreenContextEnabled(enabled) {
     this.data.screenContextEnabled = Boolean(enabled);
     this._save();
+  }
+
+  setThinkingEffort(effort) {
+    if (["off", "low", "medium", "high"].includes(effort)) {
+      this.data.thinkingEffort = effort;
+      this._save();
+    }
   }
 
   setOrbEnabled(enabled) {

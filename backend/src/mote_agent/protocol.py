@@ -236,6 +236,9 @@ class HelloData(BaseModel):
     conversation_id: str = ""
 
 
+ThinkingEffort = Literal["off", "low", "medium", "high"]
+
+
 class UserMessageData(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -244,6 +247,7 @@ class UserMessageData(BaseModel):
     client_msg_id: str = Field(min_length=1, max_length=128)
     foreground_app: ForegroundApp | None = None
     conversation_id: str = ""
+    thinking_effort: ThinkingEffort | None = None
 
 
 class CancelData(BaseModel):

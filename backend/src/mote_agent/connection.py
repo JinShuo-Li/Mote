@@ -74,6 +74,7 @@ class DeviceState:
     last_action_signature: str | None = None
     input_text_signatures: set[str] = field(default_factory=set)
     current_turn_id: str | None = None
+    turn_active: bool = False
     conversation_id: str = "default"
     recent_action_types: deque[str] = field(default_factory=lambda: deque(maxlen=6))
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)

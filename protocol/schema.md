@@ -142,6 +142,7 @@ User text instruction or client-side speech transcription.
 | `client_msg_id` | string | Yes | Client-local message ID for echo & deduplication |
 | `foreground_app` | object | No | Current foreground app `{package, name}` |
 | `conversation_id` | string | No | Target conversation ID; defaults to the value from `hello`. Server isolates context and summaries per conversation |
+| `thinking_effort` | string | No | Optional reasoning effort override: `off`, `low`, `medium`, or `high` |
 
 ### 3.3 `ui_tree`
 
@@ -333,6 +334,25 @@ Sent in response to `hello`.
 ### 4.2 `agent_reply` (Persistent)
 
 Final text reply from the agent.
+
+### 4.2b `agent_reply_delta` (Transient)
+
+Optional incremental text chunk streamed while the agent is generating a reply. Clients append `delta` to a temporary draft bubble until the final persistent `agent_reply` arrives.
+
+```json
+{
+  "v": 1,
+  "type": "agent_reply_delta",
+  "id": "s-delta-1",
+  "ts": "2026-12-03T14:01:04.200Z",
+  "data": {
+    "conversation_id": "conv-1733a1b2",
+    "reply_to": "local-1001",
+    "delta": "Hello",
+    "reset": false
+  }
+}
+```
 
 ```json
 {

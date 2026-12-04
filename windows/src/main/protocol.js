@@ -79,7 +79,13 @@ function buildHello({
   };
 }
 
-function buildUserMessage({ text, clientMsgId, conversationId = "default", foregroundApp = null }) {
+function buildUserMessage({
+  text,
+  clientMsgId,
+  conversationId = "default",
+  foregroundApp = null,
+  thinkingEffort = null,
+}) {
   const clean = String(text || "").trim();
   if (!clean) throw new Error("Message cannot be empty.");
   if (clean.length > 4000) throw new Error("Message cannot exceed 4000 characters.");
@@ -89,6 +95,9 @@ function buildUserMessage({ text, clientMsgId, conversationId = "default", foreg
     client_msg_id: clientMsgId || newId("local"),
     conversation_id: (conversationId || "default").slice(0, 128),
   };
+  if (["off", "low", "medium", "high"].includes(thinkingEffort)) {
+    data.thinking_effort = thinkingEffort;
+  }
   if (foregroundApp && (foregroundApp.package || foregroundApp.name)) {
     data.foreground_app = {
       package: String(foregroundApp.package || "").slice(0, 128),

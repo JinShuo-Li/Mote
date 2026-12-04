@@ -431,6 +431,7 @@ class AgentRuntime:
         state.conversation_id = conversation_id
         turn_id = new_message_id("turn")
         state.current_turn_id = turn_id
+        state.turn_active = True
         # A new instruction always wins: invalidate approval cards from the
         # previous turn before doing anything else.
         await connection.expire_approvals(reason="superseded")
@@ -525,6 +526,7 @@ class AgentRuntime:
                     conversation_id=conversation_id,
                 )
             finally:
+                state.turn_active = False
                 await self._set_status(connection, "idle", "")
                 await self._record_turn_metric(
                     device_id, conversation_id, turn_id, started, stats, outcome, choice

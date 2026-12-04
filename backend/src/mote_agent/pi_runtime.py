@@ -84,9 +84,12 @@ class PiAgentRuntime(AgentRuntime):
             "mode": choice.mode.value,
             "model": choice.model,
             "thinking_level": (
-                self.settings.fast_reasoning_effort
-                if choice.mode is AgentMode.FAST
-                else self.settings.reasoning_effort
+                message.thinking_effort
+                or (
+                    self.settings.fast_reasoning_effort
+                    if choice.mode is AgentMode.FAST
+                    else self.settings.reasoning_effort
+                )
             ),
             "system_prompt": system_prompt,
             "user_text": message.text,
@@ -101,6 +104,8 @@ class PiAgentRuntime(AgentRuntime):
             "bridge_url": self.settings.pi_bridge_url,
             "bridge_token": self.pi.token,
             "status_url": self.settings.pi_bridge_url.rsplit("/", 1)[0] + "/status",
+            "delta_url": self.settings.pi_bridge_url.rsplit("/", 1)[0] + "/delta",
+            "reply_to": message.client_msg_id,
             "timeout_ms": int(self.settings.pi_engine_request_timeout_s * 1000),
         }
         try:

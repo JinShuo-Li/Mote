@@ -465,7 +465,18 @@
               <button id="sendBtn" class="primary-circle" title="Send">➤</button>
             </div>
             <div class="composer-actions">
-              <button id="screenChip" class="chip-toggle">👁 Read Screen: Off</button>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button id="screenChip" class="chip-toggle">👁 Read Screen: Off</button>
+                <label class="chip-toggle" style="gap:5px;">
+                  <span>Thinking:</span>
+                  <select id="effortSelect" style="border:none;background:transparent;font-family:inherit;font-size:12px;color:inherit;outline:none;cursor:pointer;">
+                    <option value="off">Off</option>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                  </select>
+                </label>
+              </div>
               <span id="fgAppLabel"></span>
             </div>
           </div>
@@ -548,6 +559,7 @@
     const chatInput = document.getElementById("chatInput");
     const sendBtn = document.getElementById("sendBtn");
     const screenChip = document.getElementById("screenChip");
+    const effortSelect = document.getElementById("effortSelect");
     const fgAppLabel = document.getElementById("fgAppLabel");
 
     const serverUrlInput = document.getElementById("serverUrlInput");
@@ -593,6 +605,7 @@
       screenBadge.textContent = state.screenContextEnabled ? "On" : "Off";
       screenChip.classList.toggle("active", Boolean(state.screenContextEnabled));
       screenChip.textContent = state.screenContextEnabled ? "👁 Read Screen: On" : "👁 Read Screen: Off";
+      if (state.thinkingEffort) effortSelect.value = state.thinkingEffort;
       fgAppLabel.textContent = state.screenContextEnabled && state.foregroundApp?.name
         ? `Active: ${state.foregroundApp.name}`
         : "";
@@ -655,6 +668,23 @@
           row.appendChild(card);
           chatColumn.appendChild(row);
         }
+      }
+      if (state.streamingDraft && state.streamingDraft.text) {
+        const row = document.createElement("div");
+        row.className = "msg-row agent";
+        const av = document.createElement("div");
+        av.className = "avatar";
+        av.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6L12 2.5Z" fill="#1A73E8"/></svg>`;
+        row.appendChild(av);
+        const card = document.createElement("div");
+        card.className = "msg-card md-body";
+        card.innerHTML = state.streamingDraft.html || "";
+        const dt = document.createElement("div");
+        dt.className = "msg-detail";
+        dt.textContent = "Streaming…";
+        card.appendChild(dt);
+        row.appendChild(card);
+        chatColumn.appendChild(row);
       }
       chatScroll.scrollTop = chatScroll.scrollHeight;
 
@@ -722,6 +752,9 @@
 
     screenChip.addEventListener("click", () => {
       if (currentState) window.moteApi.setScreenContext(!currentState.screenContextEnabled);
+    });
+    effortSelect.addEventListener("change", () => {
+      window.moteApi.setThinkingEffort(effortSelect.value);
     });
     screenToggle.addEventListener("change", () => window.moteApi.setScreenContext(screenToggle.checked));
     orbToggle.addEventListener("change", () => window.moteApi.setOrbEnabled(orbToggle.checked));

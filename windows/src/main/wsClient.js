@@ -229,6 +229,10 @@ class MoteWsClient extends EventEmitter {
         }
         break;
       }
+      case "agent_reply_delta": {
+        this.emit("agent_reply_delta", data);
+        break;
+      }
       case "proactive_push": {
         if (this._acceptSeq(seq)) {
           this.emit("proactive_push", data);
@@ -300,8 +304,8 @@ class MoteWsClient extends EventEmitter {
     return this._sendRaw(this.ws, type, data);
   }
 
-  sendUserMessage(text, { conversationId, foregroundApp } = {}) {
-    const data = buildUserMessage({ text, conversationId, foregroundApp });
+  sendUserMessage(text, { conversationId, foregroundApp, thinkingEffort } = {}) {
+    const data = buildUserMessage({ text, conversationId, foregroundApp, thinkingEffort });
     const sent = this._send("user_message", data);
     return sent ? data : null;
   }

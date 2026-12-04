@@ -54,6 +54,9 @@ export async function runAgent(request: RunRequest): Promise<RunResult> {
     userText: request.user_text,
     timeoutMs: request.timeout_ms ?? 120_000,
     statusUrl: request.status_url,
+    deltaUrl: request.delta_url,
+    replyTo: request.reply_to,
+    conversationId: request.conversation_id,
   });
 
   let replyText = "";
@@ -93,7 +96,12 @@ export async function runAgent(request: RunRequest): Promise<RunResult> {
   });
 
   agent.subscribe((event: any) => {
-    if (event.type === "message_end") {
+    if (event.type === "message_update") {
+      const ame = event.assistantMessageEvent;
+      if (ame?.type === "text_delta" && typeof ame.delta === "string" && ame.delta) {
+        void bridge.delta(ame.delta);
+      }
+    } else if (event.type === "message_end") {
       const text = extractAssistantText(event.message);
       if (text) lastAssistantText = text;
     } else if (event.type === "tool_execution_start") {

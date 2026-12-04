@@ -29,6 +29,7 @@ let remoteConversations = [];
 let diagnosticsText = "";
 let logs = [];
 let agentStatus = { state: "idle", detail: "" };
+let streamingDraft = null;
 let unread = false;
 let lastForegroundApp = null;
 let lastSentScreenId = "";
@@ -110,12 +111,15 @@ function buildRendererState() {
     serverUrl: cfg.serverUrl,
     hasToken: Boolean(cfg.authToken),
     screenContextEnabled: cfg.screenContextEnabled,
+    thinkingEffort: cfg.thinkingEffort || "low",
     uiActionsAllowed: false,
     orbEnabled: cfg.orbEnabled,
     orbDockSide: cfg.orbDockSide,
     activeConversationId: activeId,
     connection: wsClient.status,
     agentStatus,
+    streamingDraft:
+      streamingDraft && streamingDraft.conversationId === activeId ? streamingDraft : null,
     orbVisualState,
     unread,
     foregroundApp: lastForegroundApp,
@@ -403,11 +407,13 @@ function setupIpc() {
     const sent = wsClient.sendUserMessage(text, {
       conversationId: cfg.activeConversationId,
       foregroundApp: lastForegroundApp,
+      thinkingEffort: cfg.thinkingEffort,
     });
     if (!sent) {
       addLog("Send failed: WebSocket is not connected.");
       throw new Error("Not connected to backend.");
     }
+    streamingDraft = null;
     store.addMessage({
       id: sent.client_msg_id,
       text: sent.text,
@@ -422,8 +428,17 @@ function setupIpc() {
 
   ipcMain.handle("mote:cancel-task", () => {
     const ok = wsClient.sendCancel();
+    streamingDraft = null;
+    agentStatus = { state: "idle", detail: "" };
     addLog(ok ? "Sent request to stop current task." : "Stop failed: not connected.");
+    broadcastState();
     return ok;
+  });
+
+  ipcMain.handle("mote:set-thinking-effort", (_e, effort) => {
+    store.setThinkingEffort(effort);
+    broadcastState();
+    return buildRendererState();
   });
 
   ipcMain.handle("mote:set-screen-context", (_e, enabled) => {
@@ -584,8 +599,25 @@ app.whenReady().then(() => {
     agentStatus = status;
     broadcastState();
   });
+  wsClient.on("agent_reply_delta", (data) => {
+    const convId = data.conversation_id || "default";
+    const prevText =
+      !data.reset && streamingDraft && streamingDraft.conversationId === convId
+        ? streamingDraft.text
+        : "";
+    const nextText = prevText + String(data.delta || "");
+    streamingDraft = {
+      conversationId: convId,
+      replyTo: data.reply_to || null,
+      text: nextText,
+      html: renderMarkdownSafe(nextText),
+    };
+    broadcastState();
+  });
   wsClient.on("agent_reply", (data) => {
     const convId = data.conversation_id || "default";
+    streamingDraft = null;
+    agentStatus = { state: "idle", detail: "" };
     store.addMessage({
       id: data.message_id,
       text: data.text,

@@ -155,6 +155,7 @@ class MoteStateStore(private val history: HistoryStore? = null) {
 
     fun onAgentReply(message: ChatMessage) {
         addMessage(message)
+        _agentStatus.value = AgentStatusData(state = "idle")
         markUnread()
     }
 

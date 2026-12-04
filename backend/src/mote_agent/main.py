@@ -296,7 +296,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         turn_id = str(payload.get("turn_id", ""))
         tool = str(payload.get("tool", ""))
         state = manager.devices.get(device_id)
-        if state is not None and state.connection is not None and state.current_turn_id == turn_id:
+        if (
+            state is not None
+            and state.connection is not None
+            and state.turn_active
+            and state.current_turn_id == turn_id
+        ):
             try:
                 await state.connection.send_transient(
                     "agent_status",
@@ -304,6 +309,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
             except Exception:
                 logger.debug("pi status forward failed", exc_info=True)
+        return {"ok": True}
+
+    @app.post("/internal/pi/delta")
+    async def pi_delta(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+        """Streaming text delta from the Node engine, forwarded as transient WS frame."""
+        token = request.headers.get("x-pi-engine-token", "")
+        if not pi_token or not secrets.compare_digest(token, pi_token):
+            raise HTTPException(status_code=403, detail="forbidden")
+        device_id = str(payload.get("device_id", ""))
+        turn_id = str(payload.get("turn_id", ""))
+        delta = str(payload.get("delta", ""))
+        if not delta:
+            return {"ok": True}
+        state = manager.devices.get(device_id)
+        if (
+            state is not None
+            and state.connection is not None
+            and state.turn_active
+            and state.current_turn_id == turn_id
+        ):
+            try:
+                await state.connection.send_transient(
+                    "agent_reply_delta",
+                    {
+                        "conversation_id": str(payload.get("conversation_id") or "default"),
+                        "reply_to": payload.get("reply_to"),
+                        "delta": delta,
+                        "reset": bool(payload.get("reset", False)),
+                    },
+                )
+            except Exception:
+                logger.debug("pi delta forward failed", exc_info=True)
         return {"ok": True}
 
     @app.websocket(settings.ws_path)

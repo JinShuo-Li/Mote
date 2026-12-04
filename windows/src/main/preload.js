@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("moteApi", {
   sendMessage: (text) => ipcRenderer.invoke("mote:send-message", text),
   cancelTask: () => ipcRenderer.invoke("mote:cancel-task"),
   setScreenContext: (enabled) => ipcRenderer.invoke("mote:set-screen-context", enabled),
+  setThinkingEffort: (effort) => ipcRenderer.invoke("mote:set-thinking-effort", effort),
   setOrbEnabled: (enabled) => ipcRenderer.invoke("mote:set-orb-enabled", enabled),
   newChat: () => ipcRenderer.invoke("mote:new-chat"),
   selectConversation: (id) => ipcRenderer.invoke("mote:select-conversation", id),

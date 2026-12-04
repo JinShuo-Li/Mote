@@ -193,7 +193,15 @@
         </div>
         <div class="footer-meta">
           <span id="screenMeta">Screen read: Off</span>
-          <span>Input control: Disabled</span>
+          <label style="display:inline-flex;align-items:center;gap:4px;">
+            <span>Thinking:</span>
+            <select id="effortSelect" style="border:none;background:transparent;font-family:inherit;font-size:11px;color:inherit;outline:none;cursor:pointer;">
+              <option value="off">Off</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </label>
         </div>
       </div>
     </div>
@@ -208,6 +216,7 @@
     const inputEl = document.getElementById("input");
     const actionBtn = document.getElementById("actionBtn");
     const screenMeta = document.getElementById("screenMeta");
+    const effortSelect = document.getElementById("effortSelect");
 
     let currentState = null;
 
@@ -227,6 +236,7 @@
             : state.connection?.state || "Disconnected";
 
       screenBtn.classList.toggle("active", Boolean(state.screenContextEnabled));
+      if (state.thinkingEffort) effortSelect.value = state.thinkingEffort;
       const appName = state.foregroundApp?.name ? ` · ${state.foregroundApp.name}` : "";
       screenMeta.textContent = state.screenContextEnabled
         ? `Screen read: On${appName}`
@@ -250,7 +260,12 @@
           messagesEl.appendChild(div);
         }
       }
-      if (busy && state.agentStatus.detail) {
+      if (state.streamingDraft && state.streamingDraft.text) {
+        const div = document.createElement("div");
+        div.className = "bubble agent md-body";
+        div.innerHTML = state.streamingDraft.html || "";
+        messagesEl.appendChild(div);
+      } else if (busy && state.agentStatus.detail) {
         const st = document.createElement("div");
         st.className = "status-line";
         st.textContent = state.agentStatus.detail + "…";
@@ -306,6 +321,9 @@
     screenBtn.addEventListener("click", () => {
       if (!currentState) return;
       window.moteApi.setScreenContext(!currentState.screenContextEnabled);
+    });
+    effortSelect.addEventListener("change", () => {
+      window.moteApi.setThinkingEffort(effortSelect.value);
     });
     expandBtn.addEventListener("click", () => window.moteApi.openMainWindow());
     closeBtn.addEventListener("click", () => window.moteApi.closeQuickPanel());
