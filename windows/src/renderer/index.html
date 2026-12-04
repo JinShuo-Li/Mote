@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mote</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <style>
+    html, body {
+      height: 100%;
+      background: var(--md-bg);
+      overflow: hidden;
+    }
+    .app {
+      display: grid;
+      grid-template-columns: 268px 1fr;
+      height: 100vh;
+    }
+
+    /* Sidebar (Google Material 3 Navigation Drawer) */
+    .sidebar {
+      background: var(--md-surface-tonal);
+      border-right: 1px solid var(--md-outline);
+      display: flex;
+      flex-direction: column;
+      padding: 16px 12px;
+      gap: 12px;
+      min-height: 0;
+    }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 8px;
+    }
+    .brand-name {
+      font-size: 19px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+    }
+    .new-chat-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 16px;
+      border-radius: 16px;
+      border: none;
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      box-shadow: var(--md-shadow-sm);
+      transition: filter 150ms ease;
+    }
+    .new-chat-btn:hover { filter: brightness(0.97); }
+
+    .conv-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--md-text-muted);
+      padding: 6px 10px 2px;
+    }
+    .conv-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .conv-item {
+      border: none;
+      background: transparent;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      font-family: inherit;
+      color: var(--md-text);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .conv-item:hover { background: rgba(26, 115, 232, 0.06); }
+    .conv-item.active {
+      background: var(--md-surface);
+      box-shadow: var(--md-shadow-sm);
+      font-weight: 500;
+    }
+    .conv-title {
+      font-size: 13.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .conv-meta {
+      font-size: 11px;
+      color: var(--md-text-muted);
+    }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--md-outline);
+      padding-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: none;
+      background: transparent;
+      font-family: inherit;
+      font-size: 13.5px;
+      color: var(--md-text);
+      cursor: pointer;
+    }
+    .nav-btn:hover { background: rgba(60, 64, 67, 0.06); }
+    .nav-btn.active { background: var(--md-surface); box-shadow: var(--md-shadow-sm); font-weight: 500; }
+
+    /* Main content */
+    .main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--md-bg);
+    }
+    .topbar {
+      height: 56px;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--md-outline);
+      background: var(--md-surface);
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 500;
+      background: var(--md-surface-tonal);
+      color: var(--md-text-muted);
+    }
+    .status-chip.ready { background: var(--md-success-bg); color: var(--md-success); }
+    .status-chip.busy { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+    .status-chip.error { background: var(--md-error-bg); color: var(--md-error); }
+    .dot-indicator {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .safety-badge {
+      font-size: 12px;
+      color: var(--md-text-muted);
+      background: var(--md-surface-tonal);
+      padding: 5px 11px;
+      border-radius: 999px;
+    }
+
+    /* Chat View */
+    .chat-view {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .chat-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 28px;
+    }
+    .chat-column {
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .hero {
+      margin: 64px auto 24px;
+      text-align: center;
+      max-width: 480px;
+    }
+    .hero h1 {
+      font-size: 28px;
+      font-weight: 500;
+      margin: 14px 0 8px;
+      background: linear-gradient(90deg, #1a73e8, #34a853);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero p {
+      color: var(--md-text-muted);
+      font-size: 14.5px;
+      line-height: 1.5;
+      margin: 0;
+    }
+    .msg-row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .msg-row.user { justify-content: flex-end; }
+    .avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--md-surface);
+      border: 1px solid var(--md-outline);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+    .msg-card {
+      padding: 12px 16px;
+      border-radius: 20px;
+      max-width: 82%;
+    }
+    .msg-row.user .msg-card {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+      border-bottom-right-radius: 6px;
+      font-size: 14px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+    .msg-row.agent .msg-card {
+      background: var(--md-surface);
+      border: 1px solid var(--md-outline);
+      border-bottom-left-radius: 6px;
+      box-shadow: var(--md-shadow-sm);
+    }
+    .msg-detail {
+      font-size: 11px;
+      color: var(--md-text-muted);
+      margin-top: 6px;
+    }
+    .composer-wrap {
+      padding: 12px 24px 20px;
+    }
+    .composer-box {
+      max-width: 760px;
+      margin: 0 auto;
+      background: var(--md-surface);
+      border: 1px solid var(--md-outline);
+      border-radius: 26px;
+      box-shadow: var(--md-shadow-md);
+      padding: 10px 12px 10px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .composer-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+    }
+    .composer-row textarea {
+      flex: 1;
+      border: none;
+      outline: none;
+      resize: none;
+      font-family: inherit;
+      font-size: 14.5px;
+      line-height: 1.45;
+      max-height: 130px;
+      background: transparent;
+      color: var(--md-text);
+      padding: 6px 0;
+    }
+    .composer-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--md-text-muted);
+    }
+    .chip-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--md-outline);
+      background: var(--md-bg);
+      color: var(--md-text-muted);
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .chip-toggle.active {
+      background: var(--md-primary-container);
+      border-color: transparent;
+      color: var(--md-on-primary-container);
+      font-weight: 500;
+    }
+    .primary-circle {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: none;
+      background: var(--md-primary);
+      color: #fff;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+    }
+    .primary-circle:disabled { background: var(--md-outline); cursor: default; }
+    .primary-circle.stop { background: var(--md-error); }
+
+    /* Settings View */
+    .settings-view {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 28px;
+    }
+    .settings-col {
+      max-width: 720px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .card {
+      background: var(--md-surface);
+      border: 1px solid var(--md-outline);
+      border-radius: 20px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .card p.sub {
+      margin: 0;
+      font-size: 13px;
+      color: var(--md-text-muted);
+    }
+    .field-label {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--md-text-muted);
+      margin-bottom: 4px;
+      display: block;
+    }
+    .text-input {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--md-outline);
+      font-family: inherit;
+      font-size: 13.5px;
+      outline: none;
+    }
+    .text-input:focus { border-color: var(--md-primary); }
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 9px 18px;
+      border-radius: 999px;
+      border: none;
+      background: var(--md-primary);
+      color: #fff;
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn.tonal {
+      background: var(--md-surface-tonal);
+      color: var(--md-text);
+    }
+    .btn.danger {
+      background: var(--md-error-bg);
+      color: var(--md-error);
+    }
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .mono-box {
+      background: var(--md-bg);
+      border: 1px solid var(--md-outline);
+      border-radius: 12px;
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      white-space: pre-wrap;
+      max-height: 220px;
+      overflow-y: auto;
+      color: var(--md-text-muted);
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand-row">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <path d="M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6L12 2.5Z" fill="#1A73E8"/>
+        </svg>
+        <span class="brand-name">Mote</span>
+      </div>
+
+      <button id="newChatBtn" class="new-chat-btn">+ New chat</button>
+
+      <div class="conv-label">Conversations</div>
+      <div id="convList" class="conv-list"></div>
+
+      <div class="sidebar-footer">
+        <button id="navChatBtn" class="nav-btn active"><span>Chat</span></button>
+        <button id="navSettingsBtn" class="nav-btn"><span>Settings &amp; Diagnostics</span></button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span id="statusChip" class="status-chip"><span class="dot-indicator"></span><span id="statusText">Disconnected</span></span>
+          <span id="agentDetail" style="font-size:12.5px;color:var(--md-text-muted);"></span>
+        </div>
+        <div class="safety-badge" title="Windows client never enables ui_actions and has no mouse/keyboard automation">
+          Screen Read: <strong id="screenBadge">Off</strong> · Input Control: <strong>Disabled</strong>
+        </div>
+      </header>
+
+      <section id="chatView" class="chat-view">
+        <div id="chatScroll" class="chat-scroll">
+          <div id="chatColumn" class="chat-column"></div>
+        </div>
+        <div class="composer-wrap">
+          <div class="composer-box">
+            <div class="composer-row">
+              <textarea id="chatInput" rows="1" placeholder="Ask Mote…"></textarea>
+              <button id="sendBtn" class="primary-circle" title="Send">➤</button>
+            </div>
+            <div class="composer-actions">
+              <button id="screenChip" class="chip-toggle">👁 Read Screen: Off</button>
+              <span id="fgAppLabel"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="settingsView" class="settings-view hidden">
+        <div class="settings-col">
+          <div class="card">
+            <h2>Backend Connection</h2>
+            <p class="sub">Connects to your Raspberry Pi Mote backend over WebSocket (Bearer token encrypted with Windows DPAPI).</p>
+            <div>
+              <label class="field-label" for="serverUrlInput">WebSocket URL</label>
+              <input id="serverUrlInput" class="text-input" placeholder="ws://100.x.y.z:8787/ws" />
+            </div>
+            <div>
+              <label class="field-label" for="tokenInput">Device Token (MOTE_AUTH_TOKEN / MOTE_DEVICE_TOKENS)</label>
+              <input id="tokenInput" class="text-input" type="password" placeholder="Enter token (leave unchanged if already saved)" />
+            </div>
+            <div id="configError" style="color:var(--md-error);font-size:12.5px;"></div>
+            <div class="btn-row">
+              <button id="saveConnectBtn" class="btn">Save &amp; Connect</button>
+              <button id="disconnectBtn" class="btn tonal">Disconnect</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Privacy, Screen Reading &amp; Floating Orb</h2>
+            <div class="switch-row">
+              <div>
+                <div style="font-size:14px;font-weight:500;">Allow Mote to read active screen</div>
+                <div style="font-size:12.5px;color:var(--md-text-muted);">Reads visible UI text of the foreground window via Windows UI Automation. Passwords and credential prompts are redacted. Mouse &amp; keyboard control is permanently disabled.</div>
+              </div>
+              <input id="screenToggle" type="checkbox" style="width:18px;height:18px;" />
+            </div>
+            <div class="switch-row">
+              <div>
+                <div style="font-size:14px;font-weight:500;">Show Floating Orb</div>
+                <div style="font-size:12.5px;color:var(--md-text-muted);">Always-on-top frosted orb with edge snapping and quick chat popover.</div>
+              </div>
+              <input id="orbToggle" type="checkbox" style="width:18px;height:18px;" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>History &amp; Server Diagnostics</h2>
+            <div class="btn-row">
+              <button id="syncHistoryBtn" class="btn tonal">Sync Conversations</button>
+              <button id="refreshDiagBtn" class="btn tonal">Refresh /status</button>
+              <button id="clearHistoryBtn" class="btn danger">Clear All History</button>
+            </div>
+            <div style="font-size:12.5px;color:var(--md-text-muted);">Device ID: <code id="deviceIdText"></code></div>
+            <div id="diagBox" class="mono-box">Click "Refresh /status" to inspect backend metrics.</div>
+          </div>
+
+          <div class="card">
+            <h2>Debug Log</h2>
+            <div id="logBox" class="mono-box">No logs yet.</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const convList = document.getElementById("convList");
+    const chatView = document.getElementById("chatView");
+    const settingsView = document.getElementById("settingsView");
+    const navChatBtn = document.getElementById("navChatBtn");
+    const navSettingsBtn = document.getElementById("navSettingsBtn");
+    const newChatBtn = document.getElementById("newChatBtn");
+
+    const statusChip = document.getElementById("statusChip");
+    const statusText = document.getElementById("statusText");
+    const agentDetail = document.getElementById("agentDetail");
+    const screenBadge = document.getElementById("screenBadge");
+
+    const chatScroll = document.getElementById("chatScroll");
+    const chatColumn = document.getElementById("chatColumn");
+    const chatInput = document.getElementById("chatInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const screenChip = document.getElementById("screenChip");
+    const fgAppLabel = document.getElementById("fgAppLabel");
+
+    const serverUrlInput = document.getElementById("serverUrlInput");
+    const tokenInput = document.getElementById("tokenInput");
+    const configError = document.getElementById("configError");
+    const saveConnectBtn = document.getElementById("saveConnectBtn");
+    const disconnectBtn = document.getElementById("disconnectBtn");
+    const screenToggle = document.getElementById("screenToggle");
+    const orbToggle = document.getElementById("orbToggle");
+    const syncHistoryBtn = document.getElementById("syncHistoryBtn");
+    const refreshDiagBtn = document.getElementById("refreshDiagBtn");
+    const clearHistoryBtn = document.getElementById("clearHistoryBtn");
+    const deviceIdText = document.getElementById("deviceIdText");
+    const diagBox = document.getElementById("diagBox");
+    const logBox = document.getElementById("logBox");
+
+    let currentState = null;
+    let activeTab = "chat";
+    let configInitialized = false;
+
+    function switchTab(tab) {
+      activeTab = tab;
+      chatView.classList.toggle("hidden", tab !== "chat");
+      settingsView.classList.toggle("hidden", tab !== "settings");
+      navChatBtn.classList.toggle("active", tab === "chat");
+      navSettingsBtn.classList.toggle("active", tab === "settings");
+    }
+
+    function render(state) {
+      currentState = state;
+      const busy = state.agentStatus && state.agentStatus.state !== "idle";
+      const ready = state.connection?.state === "ready";
+      const err = state.connection?.state === "error";
+
+      statusChip.className = "status-chip" + (busy ? " busy" : ready ? " ready" : err ? " error" : "");
+      statusText.textContent = busy
+        ? "Thinking"
+        : ready
+          ? "Connected"
+          : state.connection?.detail || "Disconnected";
+      agentDetail.textContent = busy && state.agentStatus.detail ? state.agentStatus.detail : "";
+
+      screenBadge.textContent = state.screenContextEnabled ? "On" : "Off";
+      screenChip.classList.toggle("active", Boolean(state.screenContextEnabled));
+      screenChip.textContent = state.screenContextEnabled ? "👁 Read Screen: On" : "👁 Read Screen: Off";
+      fgAppLabel.textContent = state.screenContextEnabled && state.foregroundApp?.name
+        ? `Active: ${state.foregroundApp.name}`
+        : "";
+
+      // Conversations
+      convList.innerHTML = "";
+      for (const c of state.conversations || []) {
+        const btn = document.createElement("button");
+        btn.className = "conv-item" + (c.id === state.activeConversationId ? " active" : "");
+        const t = document.createElement("div");
+        t.className = "conv-title";
+        t.textContent = c.title || "Conversation";
+        const m = document.createElement("div");
+        m.className = "conv-meta";
+        m.textContent = `${c.count || 0} msgs`;
+        btn.appendChild(t);
+        btn.appendChild(m);
+        btn.addEventListener("click", () => {
+          window.moteApi.selectConversation(c.id);
+          switchTab("chat");
+        });
+        convList.appendChild(btn);
+      }
+
+      // Messages
+      chatColumn.innerHTML = "";
+      if (!state.messages || state.messages.length === 0) {
+        chatColumn.innerHTML = `
+          <div class="hero">
+            <svg width="42" height="42" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6L12 2.5Z" fill="#1A73E8"/>
+            </svg>
+            <h1>Hello, I'm Mote</h1>
+            <p>Your personal AI assistant on Windows. Ask questions, search the web, manage scheduled briefings, or enable <strong>Read Screen</strong> so Mote can see your active window without touching your mouse or keyboard.</p>
+          </div>
+        `;
+      } else {
+        for (const msg of state.messages) {
+          const row = document.createElement("div");
+          row.className = "msg-row " + (msg.fromUser ? "user" : "agent");
+          if (!msg.fromUser) {
+            const av = document.createElement("div");
+            av.className = "avatar";
+            av.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6L12 2.5Z" fill="#1A73E8"/></svg>`;
+            row.appendChild(av);
+          }
+          const card = document.createElement("div");
+          card.className = "msg-card" + (msg.fromUser ? "" : " md-body");
+          if (msg.fromUser) {
+            card.textContent = msg.text;
+          } else {
+            card.innerHTML = msg.html || "";
+            if (msg.detail) {
+              const dt = document.createElement("div");
+              dt.className = "msg-detail";
+              dt.textContent = msg.detail;
+              card.appendChild(dt);
+            }
+          }
+          row.appendChild(card);
+          chatColumn.appendChild(row);
+        }
+      }
+      chatScroll.scrollTop = chatScroll.scrollHeight;
+
+      if (busy) {
+        sendBtn.className = "primary-circle stop";
+        sendBtn.textContent = "■";
+        sendBtn.disabled = false;
+      } else {
+        sendBtn.className = "primary-circle";
+        sendBtn.textContent = "➤";
+        sendBtn.disabled = !ready;
+      }
+
+      // Settings fields
+      if (!configInitialized) {
+        serverUrlInput.value = state.serverUrl || "";
+        if (state.hasToken) tokenInput.value = "__KEEP__";
+        configInitialized = true;
+      }
+      screenToggle.checked = Boolean(state.screenContextEnabled);
+      orbToggle.checked = Boolean(state.orbEnabled);
+      deviceIdText.textContent = state.deviceId || "";
+      if (state.diagnostics) diagBox.textContent = state.diagnostics;
+      if (state.logs && state.logs.length > 0) {
+        logBox.textContent = state.logs.map((l) => `${l.timestamp}  ${l.message}`).join("\n");
+      }
+    }
+
+    async function sendOrStop() {
+      if (!currentState) return;
+      const busy = currentState.agentStatus && currentState.agentStatus.state !== "idle";
+      if (busy) {
+        await window.moteApi.cancelTask();
+        return;
+      }
+      const text = chatInput.value.trim();
+      if (!text) return;
+      chatInput.value = "";
+      chatInput.style.height = "auto";
+      try {
+        await window.moteApi.sendMessage(text);
+      } catch {
+        chatInput.value = text;
+      }
+    }
+
+    navChatBtn.addEventListener("click", () => switchTab("chat"));
+    navSettingsBtn.addEventListener("click", () => switchTab("settings"));
+    newChatBtn.addEventListener("click", () => {
+      window.moteApi.newChat();
+      switchTab("chat");
+    });
+
+    sendBtn.addEventListener("click", sendOrStop);
+    chatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendOrStop();
+      }
+    });
+    chatInput.addEventListener("input", () => {
+      chatInput.style.height = "auto";
+      chatInput.style.height = Math.min(130, chatInput.scrollHeight) + "px";
+    });
+
+    screenChip.addEventListener("click", () => {
+      if (currentState) window.moteApi.setScreenContext(!currentState.screenContextEnabled);
+    });
+    screenToggle.addEventListener("change", () => window.moteApi.setScreenContext(screenToggle.checked));
+    orbToggle.addEventListener("change", () => window.moteApi.setOrbEnabled(orbToggle.checked));
+
+    saveConnectBtn.addEventListener("click", async () => {
+      configError.textContent = "";
+      try {
+        await window.moteApi.saveConfig({
+          serverUrl: serverUrlInput.value,
+          authToken: tokenInput.value,
+        });
+      } catch (err) {
+        configError.textContent = err.message || "Invalid config";
+      }
+    });
+    disconnectBtn.addEventListener("click", () => window.moteApi.disconnect());
+    syncHistoryBtn.addEventListener("click", () => window.moteApi.syncConversations());
+    refreshDiagBtn.addEventListener("click", () => window.moteApi.refreshDiagnostics());
+    clearHistoryBtn.addEventListener("click", () => window.moteApi.clearHistory());
+
+    window.moteApi.getState().then(render);
+    window.moteApi.onStateUpdate(render);
+  </script>
+</body>
+</html>

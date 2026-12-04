@@ -1,0 +1,107 @@
+:root {
+  --md-bg: #f8f9fa;
+  --md-surface: #ffffff;
+  --md-surface-tonal: #f0f4f9;
+  --md-surface-variant: #e8eef7;
+  --md-primary: #1a73e8;
+  --md-primary-container: #d3e3fd;
+  --md-on-primary: #ffffff;
+  --md-on-primary-container: #041e49;
+  --md-text: #1f1f1f;
+  --md-text-muted: #5f6368;
+  --md-outline: #dadce0;
+  --md-error: #d93025;
+  --md-error-bg: #fce8e6;
+  --md-success: #188038;
+  --md-success-bg: #e6f4ea;
+  --md-shadow-sm: 0 1px 2px rgba(60, 64, 67, 0.12), 0 1px 3px 1px rgba(60, 64, 67, 0.08);
+  --md-shadow-md: 0 4px 12px rgba(60, 64, 67, 0.14), 0 1px 4px rgba(60, 64, 67, 0.08);
+  --md-shadow-lg: 0 12px 32px rgba(60, 64, 67, 0.18), 0 2px 8px rgba(60, 64, 67, 0.1);
+  --font-sans: "Google Sans", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  color: var(--md-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+.mote-spark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Markdown styling */
+.md-body {
+  font-size: 14px;
+  line-height: 1.6;
+  word-wrap: break-word;
+}
+.md-body p {
+  margin: 0 0 8px 0;
+}
+.md-body p:last-child {
+  margin-bottom: 0;
+}
+.md-body code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: var(--md-surface-tonal);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.md-body pre {
+  background: #1e232a;
+  color: #e8eaed;
+  padding: 12px 14px;
+  border-radius: 12px;
+  overflow-x: auto;
+  margin: 8px 0;
+}
+.md-body pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+.md-body table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.md-body th, .md-body td {
+  border: 1px solid var(--md-outline);
+  padding: 6px 10px;
+  text-align: left;
+}
+.md-body th {
+  background: var(--md-surface-tonal);
+  font-weight: 600;
+}
+.md-body a {
+  color: var(--md-primary);
+  text-decoration: none;
+}
+.md-body a:hover {
+  text-decoration: underline;
+}
+.md-body ul, .md-body ol {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+.md-body blockquote {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--md-primary);
+  background: var(--md-surface-tonal);
+  border-radius: 0 8px 8px 0;
+  color: var(--md-text-muted);
+}

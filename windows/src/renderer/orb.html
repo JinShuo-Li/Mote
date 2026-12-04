@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mote Orb</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .stage {
+      width: 84px;
+      height: 84px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .halo {
+      position: absolute;
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 260ms ease, transform 260ms ease;
+    }
+
+    .orb {
+      width: 48px;
+      height: 48px;
+      border-radius: 24px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      box-shadow:
+        0 6px 20px rgba(26, 115, 232, 0.16),
+        0 2px 6px rgba(60, 64, 67, 0.14),
+        inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      transition:
+        transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        width 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        box-shadow 240ms ease,
+        background 240ms ease;
+    }
+
+    .stage.dock-right .orb {
+      transform: translateX(8px);
+    }
+    .stage.dock-left .orb {
+      transform: translateX(-8px);
+    }
+
+    .stage:hover .orb {
+      transform: translateX(0) scale(1.06);
+      box-shadow:
+        0 10px 26px rgba(26, 115, 232, 0.26),
+        0 3px 10px rgba(60, 64, 67, 0.16);
+    }
+
+    .spark {
+      width: 22px;
+      height: 22px;
+      transition: transform 300ms ease;
+    }
+
+    .stage:hover .spark {
+      transform: rotate(18deg) scale(1.06);
+    }
+
+    /* Thinking / Busy Google-spectrum halo */
+    .stage.busy .orb {
+      transform: translateX(0) scale(1.04);
+      background: rgba(255, 255, 255, 0.96);
+    }
+    .stage.busy .halo {
+      opacity: 1;
+      background: conic-gradient(
+        from 0deg,
+        #4285f4,
+        #34a853,
+        #fbbc04,
+        #ea4335,
+        #4285f4
+      );
+      filter: blur(5px);
+      animation: spin 2.2s linear infinite, breathe 1.6s ease-in-out infinite;
+    }
+    .stage.busy .spark {
+      animation: pulse-spark 1.4s ease-in-out infinite;
+    }
+
+    /* Unread / Attention badge */
+    .badge {
+      position: absolute;
+      top: 1px;
+      right: 1px;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #ea4335;
+      border: 2px solid #ffffff;
+      opacity: 0;
+      transform: scale(0.4);
+      transition: opacity 200ms ease, transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1.3);
+    }
+    .stage.attention .badge {
+      opacity: 1;
+      transform: scale(1);
+    }
+    .stage.attention .halo {
+      opacity: 0.55;
+      background: radial-gradient(circle, rgba(234, 67, 53, 0.45) 0%, rgba(234, 67, 53, 0) 70%);
+      animation: ripple 1.8s ease-out infinite;
+    }
+
+    /* Disconnected subtle dim */
+    .stage.disconnected .orb {
+      background: rgba(248, 249, 250, 0.78);
+    }
+    .stage.disconnected .spark path {
+      fill: #80868b;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    @keyframes breathe {
+      0%, 100% { transform: scale(0.98) rotate(0deg); }
+      50% { transform: scale(1.08) rotate(180deg); }
+    }
+    @keyframes pulse-spark {
+      0%, 100% { transform: scale(0.95); }
+      50% { transform: scale(1.1); }
+    }
+    @keyframes ripple {
+      0% { transform: scale(0.85); opacity: 0.7; }
+      100% { transform: scale(1.32); opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage" class="stage dock-right disconnected" title="Mote — Click to open quick chat, drag to move">
+    <div class="halo"></div>
+    <div id="orb" class="orb">
+      <svg class="spark" viewBox="0 0 24 24" fill="none">
+        <defs>
+          <linearGradient id="moteGrad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#4285F4"/>
+            <stop offset="55%" stop-color="#1A73E8"/>
+            <stop offset="100%" stop-color="#34A853"/>
+          </linearGradient>
+        </defs>
+        <path
+          d="M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6L12 2.5Z"
+          fill="url(#moteGrad)"
+        />
+      </svg>
+      <div class="badge"></div>
+    </div>
+  </div>
+
+  <script>
+    const stage = document.getElementById("stage");
+    const orb = document.getElementById("orb");
+
+    function applyState(state) {
+      if (!state) return;
+      stage.classList.toggle("dock-left", state.orbDockSide === "left");
+      stage.classList.toggle("dock-right", state.orbDockSide !== "left");
+      stage.classList.toggle("busy", state.orbVisualState === "busy");
+      stage.classList.toggle("attention", state.orbVisualState === "attention");
+      const ready = state.connection && state.connection.state === "ready";
+      stage.classList.toggle("disconnected", !ready);
+      const label = state.connection?.detail || "Disconnected";
+      stage.title = `Mote (${label}) — Click for quick chat`;
+    }
+
+    window.moteApi.getState().then(applyState);
+    window.moteApi.onStateUpdate(applyState);
+
+    let pointerDown = false;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+
+    orb.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      pointerDown = true;
+      dragging = false;
+      startX = e.screenX;
+      startY = e.screenY;
+      orb.setPointerCapture(e.pointerId);
+      window.moteApi.orbDragStart();
+    });
+
+    orb.addEventListener("pointermove", (e) => {
+      if (!pointerDown) return;
+      const dx = e.screenX - startX;
+      const dy = e.screenY - startY;
+      if (!dragging && Math.hypot(dx, dy) > 5) {
+        dragging = true;
+      }
+      if (dragging) {
+        window.moteApi.orbDragMove(dx, dy);
+      }
+    });
+
+    orb.addEventListener("pointerup", (e) => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      orb.releasePointerCapture(e.pointerId);
+      if (dragging) {
+        window.moteApi.orbDragEnd();
+      } else {
+        window.moteApi.toggleQuickPanel();
+      }
+      dragging = false;
+    });
+  </script>
+</body>
+</html>

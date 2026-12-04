@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mote Quick</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+    }
+    .wrap {
+      width: 100%;
+      height: 100%;
+      padding: 10px;
+    }
+    .card {
+      width: 100%;
+      height: 100%;
+      background: var(--md-surface);
+      border-radius: 24px;
+      border: 1px solid var(--md-outline);
+      box-shadow: var(--md-shadow-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--md-outline);
+      background: var(--md-surface);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      min-width: 0;
+    }
+    .title {
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .pill {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--md-surface-tonal);
+      color: var(--md-text-muted);
+      white-space: nowrap;
+    }
+    .pill.ready { background: var(--md-success-bg); color: var(--md-success); }
+    .pill.busy { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+    .pill.error { background: var(--md-error-bg); color: var(--md-error); }
+
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--md-text-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+    }
+    .icon-btn:hover { background: var(--md-surface-tonal); color: var(--md-text); }
+    .icon-btn.active { background: var(--md-primary-container); color: var(--md-primary); }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--md-bg);
+    }
+    .empty {
+      margin: auto;
+      text-align: center;
+      color: var(--md-text-muted);
+      font-size: 13px;
+      padding: 20px;
+    }
+    .bubble {
+      max-width: 88%;
+      padding: 10px 13px;
+      border-radius: 18px;
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+    .bubble.user {
+      align-self: flex-end;
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+      border-bottom-right-radius: 6px;
+    }
+    .bubble.agent {
+      align-self: flex-start;
+      background: var(--md-surface);
+      border: 1px solid var(--md-outline);
+      border-bottom-left-radius: 6px;
+    }
+    .status-line {
+      font-size: 12px;
+      color: var(--md-primary);
+      padding: 2px 4px;
+    }
+    .composer {
+      padding: 10px 12px;
+      background: var(--md-surface);
+      border-top: 1px solid var(--md-outline);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .input-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      background: var(--md-surface-tonal);
+      border-radius: 22px;
+      padding: 6px 6px 6px 14px;
+    }
+    textarea {
+      flex: 1;
+      border: none;
+      outline: none;
+      background: transparent;
+      resize: none;
+      font-family: inherit;
+      font-size: 13.5px;
+      line-height: 1.4;
+      max-height: 88px;
+      padding: 4px 0;
+      color: var(--md-text);
+    }
+    .send-btn {
+      width: 34px;
+      height: 34px;
+      border: none;
+      border-radius: 50%;
+      background: var(--md-primary);
+      color: #fff;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .send-btn:disabled { background: var(--md-outline); cursor: default; }
+    .send-btn.stop { background: var(--md-error); }
+    .footer-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--md-text-muted);
+      padding: 0 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="header">
+        <div class="brand">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6L12 2.5Z" fill="#1A73E8"/>
+          </svg>
+          <span class="title">Mote</span>
+          <span id="statusPill" class="pill">Disconnected</span>
+        </div>
+        <button id="screenBtn" class="icon-btn" title="Toggle Read Screen (no mouse/keyboard control)">👁</button>
+        <button id="expandBtn" class="icon-btn" title="Open Full Window">⤢</button>
+        <button id="closeBtn" class="icon-btn" title="Close">✕</button>
+      </div>
+
+      <div id="messages" class="messages"></div>
+
+      <div class="composer">
+        <div class="input-row">
+          <textarea id="input" rows="1" placeholder="Ask Mote…"></textarea>
+          <button id="actionBtn" class="send-btn" title="Send">➤</button>
+        </div>
+        <div class="footer-meta">
+          <span id="screenMeta">Screen read: Off</span>
+          <span>Input control: Disabled</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const statusPill = document.getElementById("statusPill");
+    const screenBtn = document.getElementById("screenBtn");
+    const expandBtn = document.getElementById("expandBtn");
+    const closeBtn = document.getElementById("closeBtn");
+    const messagesEl = document.getElementById("messages");
+    const inputEl = document.getElementById("input");
+    const actionBtn = document.getElementById("actionBtn");
+    const screenMeta = document.getElementById("screenMeta");
+
+    let currentState = null;
+
+    function render(state) {
+      currentState = state;
+      const busy = state.agentStatus && state.agentStatus.state !== "idle";
+      const ready = state.connection?.state === "ready";
+      const err = state.connection?.state === "error";
+
+      statusPill.className = "pill" + (busy ? " busy" : ready ? " ready" : err ? " error" : "");
+      statusPill.textContent = busy
+        ? "Thinking"
+        : ready
+          ? "Connected"
+          : err
+            ? "Error"
+            : state.connection?.state || "Disconnected";
+
+      screenBtn.classList.toggle("active", Boolean(state.screenContextEnabled));
+      const appName = state.foregroundApp?.name ? ` · ${state.foregroundApp.name}` : "";
+      screenMeta.textContent = state.screenContextEnabled
+        ? `Screen read: On${appName}`
+        : "Screen read: Off";
+
+      messagesEl.innerHTML = "";
+      if (!state.messages || state.messages.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "Ask Mote anything, or enable Screen Read to ask about the active window.";
+        messagesEl.appendChild(empty);
+      } else {
+        for (const msg of state.messages.slice(-40)) {
+          const div = document.createElement("div");
+          div.className = "bubble " + (msg.fromUser ? "user" : "agent md-body");
+          if (msg.fromUser) {
+            div.textContent = msg.text;
+          } else {
+            div.innerHTML = msg.html || "";
+          }
+          messagesEl.appendChild(div);
+        }
+      }
+      if (busy && state.agentStatus.detail) {
+        const st = document.createElement("div");
+        st.className = "status-line";
+        st.textContent = state.agentStatus.detail + "…";
+        messagesEl.appendChild(st);
+      }
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+
+      if (busy) {
+        actionBtn.className = "send-btn stop";
+        actionBtn.textContent = "■";
+        actionBtn.title = "Stop";
+        actionBtn.disabled = false;
+      } else {
+        actionBtn.className = "send-btn";
+        actionBtn.textContent = "➤";
+        actionBtn.title = "Send";
+        actionBtn.disabled = !ready;
+      }
+    }
+
+    async function sendOrStop() {
+      if (!currentState) return;
+      const busy = currentState.agentStatus && currentState.agentStatus.state !== "idle";
+      if (busy) {
+        await window.moteApi.cancelTask();
+        return;
+      }
+      const text = inputEl.value.trim();
+      if (!text) return;
+      inputEl.value = "";
+      inputEl.style.height = "auto";
+      try {
+        await window.moteApi.sendMessage(text);
+      } catch (err) {
+        inputEl.value = text;
+      }
+    }
+
+    actionBtn.addEventListener("click", sendOrStop);
+    inputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendOrStop();
+      } else if (e.key === "Escape") {
+        window.moteApi.closeQuickPanel();
+      }
+    });
+    inputEl.addEventListener("input", () => {
+      inputEl.style.height = "auto";
+      inputEl.style.height = Math.min(88, inputEl.scrollHeight) + "px";
+    });
+
+    screenBtn.addEventListener("click", () => {
+      if (!currentState) return;
+      window.moteApi.setScreenContext(!currentState.screenContextEnabled);
+    });
+    expandBtn.addEventListener("click", () => window.moteApi.openMainWindow());
+    closeBtn.addEventListener("click", () => window.moteApi.closeQuickPanel());
+
+    window.moteApi.getState().then(render);
+    window.moteApi.onStateUpdate(render);
+  </script>
+</body>
+</html>
