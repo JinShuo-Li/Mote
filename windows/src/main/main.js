@@ -137,22 +137,38 @@ function broadcastState() {
 }
 
 function createTrayIcon() {
-  // 16x16 clean Google-blue & white Mote spark PNG via SVG data URL
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-    <defs>
-      <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#4285F4"/>
-        <stop offset="50%" stop-color="#1A73E8"/>
-        <stop offset="100%" stop-color="#34A853"/>
-      </linearGradient>
-    </defs>
-    <circle cx="16" cy="16" r="14" fill="url(#g)"/>
-    <path d="M16 7 L18.4 13.6 L25 16 L18.4 18.4 L16 25 L13.6 18.4 L7 16 L13.6 13.6 Z" fill="#FFFFFF"/>
-  </svg>`;
-  const img = nativeImage.createFromDataURL(
-    `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`,
-  );
-  return img.resize({ width: 16, height: 16 });
+  const size = 16;
+  const buf = Buffer.alloc(size * size * 4);
+  const cx = 7.5;
+  const cy = 7.5;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      const dist = Math.hypot(dx, dy);
+      const idx = (y * size + x) * 4;
+      if (dist <= 6.8) {
+        // 4-point spark inside circle
+        const ax = Math.abs(dx);
+        const ay = Math.abs(dy);
+        const inSpark = (ax + ay < 4.5 && (ax < 1.3 || ay < 1.3)) || (ax < 1.1 && ay < 1.1);
+        if (inSpark) {
+          buf[idx] = 255;
+          buf[idx + 1] = 255;
+          buf[idx + 2] = 255;
+          buf[idx + 3] = 255;
+        } else {
+          // BGRA on Windows
+          const t = (x + y) / (2 * size);
+          buf[idx] = Math.round(232 - t * 149); // B
+          buf[idx + 1] = Math.round(115 + t * 53); // G
+          buf[idx + 2] = Math.round(26 + t * 26); // R
+          buf[idx + 3] = 255;
+        }
+      }
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width: size, height: size });
 }
 
 function createMainWindow() {
@@ -198,11 +214,11 @@ function orbBoundsForSaved() {
   const display = screen.getPrimaryDisplay();
   const area = display.workArea;
   const size = 84;
-  const x = cfg.orbDockSide === "left" ? area.x + 6 : area.x + area.width - size - 6;
+  const x = cfg.orbDockSide === "left" ? area.x + 14 : area.x + area.width - size - 14;
   const y = Math.round(area.y + area.height * cfg.orbYRatio);
   return {
     x,
-    y: Math.max(area.y + 8, Math.min(area.y + area.height - size - 8, y)),
+    y: Math.max(area.y + 12, Math.min(area.y + area.height - size - 12, y)),
     width: size,
     height: size,
   };
