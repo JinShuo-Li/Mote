@@ -16,22 +16,22 @@ const bridge = new PiBridge({
 const MANIFEST = [
   {
     name: "reply",
-    description: "向用户发送最终回复",
+    description: "Send final reply to user",
     parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
   },
   {
     name: "search_memory",
-    description: "搜索记忆",
+    description: "Search memory",
     parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
   },
   {
     name: "remember",
-    description: "记住偏好",
+    description: "Remember preference",
     parameters: { type: "object", properties: {} },
   },
   {
     name: "tap",
-    description: "点击",
+    description: "Tap",
     parameters: { type: "object", properties: {} },
   },
 ];
@@ -42,7 +42,7 @@ test("tools are built from the Python manifest", () => {
     tools.map((tool) => tool.name),
     ["reply", "search_memory", "remember", "tap"],
   );
-  assert.equal(tools[0].description, "向用户发送最终回复");
+  assert.equal(tools[0].description, "Send final reply to user");
 });
 
 test("reply terminates and reports the text", async () => {
@@ -50,8 +50,8 @@ test("reply terminates and reports the text", async () => {
   const reply = buildTools(MANIFEST, bridge, (text) => {
     replied = text;
   })[0];
-  const result = await reply.execute("call-1", { text: "你好" });
-  assert.equal(replied, "你好");
+  const result = await reply.execute("call-1", { text: "Hello" });
+  assert.equal(replied, "Hello");
   assert.equal(result.terminate, true);
 });
 

@@ -1,7 +1,7 @@
 import pytest
 
-from dot_agent.config import Settings
-from dot_agent.llm import AgentMode, LLMClient, LLMError, ModelRouter
+from mote_agent.config import Settings
+from mote_agent.llm import AgentMode, LLMClient, LLMError, ModelRouter
 
 
 @pytest.fixture

@@ -2,10 +2,10 @@
 
 Two modes exist:
 
-* ``DOT_DEVICE_TOKENS`` maps a device id to its own token. The token *is* the
+* ``MOTE_DEVICE_TOKENS`` maps a device id to its own token. The token *is* the
   identity: removing the entry revokes that device, and a client can never
   claim another device id.
-* ``DOT_AUTH_TOKEN`` is the legacy shared token. It authenticates the request
+* ``MOTE_AUTH_TOKEN`` is the legacy shared token. It authenticates the request
   but carries no device identity, so callers must name the device explicitly.
 """
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import secrets
 
-from dot_agent.config import Settings
+from mote_agent.config import Settings
 
 
 def auth_required(settings: Settings) -> bool:

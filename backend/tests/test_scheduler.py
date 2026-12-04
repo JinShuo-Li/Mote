@@ -1,8 +1,8 @@
 import pytest
 
-from dot_agent.config import Settings
-from dot_agent.memory import MemoryStore
-from dot_agent.scheduler import SchedulerError, TaskScheduler
+from mote_agent.config import Settings
+from mote_agent.memory import MemoryStore
+from mote_agent.scheduler import SchedulerError, TaskScheduler
 
 
 @pytest.fixture

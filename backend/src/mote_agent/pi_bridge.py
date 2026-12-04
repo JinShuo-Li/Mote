@@ -12,19 +12,19 @@ import json
 import logging
 from typing import Any
 
-from dot_agent.agent import _screen_summary, _validate_coordinates
-from dot_agent.config import Settings
-from dot_agent.connection import (
+from mote_agent.agent import _screen_summary, _validate_coordinates
+from mote_agent.config import Settings
+from mote_agent.connection import (
     ApprovalExpired,
     ApprovalTimeout,
     ConnectionClosed,
     ConnectionManager,
 )
-from dot_agent.memory import MemoryStore
-from dot_agent.protocol import ActionSpec
-from dot_agent.risk import RiskLevel, assess_action
-from dot_agent.scheduler import SchedulerError, TaskScheduler
-from dot_agent.web import WebError, WebService
+from mote_agent.memory import MemoryStore
+from mote_agent.protocol import ActionSpec
+from mote_agent.risk import RiskLevel, assess_action
+from mote_agent.scheduler import SchedulerError, TaskScheduler
+from mote_agent.web import WebError, WebService
 
 logger = logging.getLogger(__name__)
 
@@ -225,9 +225,15 @@ class PiToolBridge:
             nodes = state.screen.nodes if state.screen else []
             node = next((item for item in nodes if item.id == node_id), None)
             if node is None:
-                return {"ok": False, "error": f"当前屏幕没有节点 {node_id}，请重新读取 ui_tree"}
+                return {
+                    "ok": False,
+                    "error": f"Node {node_id} not found on current screen; re-read ui_tree",
+                }
             if not node.enabled:
-                return {"ok": False, "error": f"节点 {node_id} 当前不可用（enabled=false）"}
+                return {
+                    "ok": False,
+                    "error": f"Node {node_id} is currently disabled (enabled=false)",
+                }
             args = {
                 "x": node.center.x,
                 "y": node.center.y,
@@ -284,7 +290,7 @@ class PiToolBridge:
                     action,
                     assessment,
                     state.screen,
-                    summary=f"用户指令：{user_text[:80]}",
+                    summary=f"User instruction: {user_text[:80]}",
                     turn_id=turn_id,
                 )
             except (ApprovalTimeout, ApprovalExpired) as exc:
@@ -305,7 +311,7 @@ class PiToolBridge:
                 assessment.reason,
             )
 
-        await self._status(connection, "acting", f"执行 {action.type}")
+        await self._status(connection, "acting", f"Executing {action.type}")
         reason = f"{action.type} {action.target_text or ''}".strip()
         try:
             result = await connection.execute_action(action, reason=reason)

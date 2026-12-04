@@ -1,9 +1,9 @@
 {
-  "name": "dot-agent-pi-engine",
+  "name": "mote-agent-pi-engine",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Pi agent-core engine for the Dot mobile agent, driven by the Python shell",
+  "description": "Pi agent-core engine for the Mote personal agent, driven by the Python shell",
   "engines": {
     "node": ">=22.19.0"
   },

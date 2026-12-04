@@ -9,19 +9,19 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 
-from dot_agent import __version__
-from dot_agent.agent import AgentOrigin, AgentRuntime, tool_status_text
-from dot_agent.auth import auth_required, bearer_token, device_for_token
-from dot_agent.config import Settings, get_settings
-from dot_agent.connection import ConnectionManager
-from dot_agent.gateway import WebSocketGateway
-from dot_agent.llm import LLMClient
-from dot_agent.memory import MemoryStore, StoredMessage, TaskRecord
-from dot_agent.pi_bridge import PiToolBridge
-from dot_agent.pi_client import PiEngineClient
-from dot_agent.pi_runtime import PiAgentRuntime
-from dot_agent.protocol import normalize_conversation_id
-from dot_agent.scheduler import TaskScheduler
+from mote_agent import __version__
+from mote_agent.agent import AgentOrigin, AgentRuntime, tool_status_text
+from mote_agent.auth import auth_required, bearer_token, device_for_token
+from mote_agent.config import Settings, get_settings
+from mote_agent.connection import ConnectionManager
+from mote_agent.gateway import WebSocketGateway
+from mote_agent.llm import LLMClient
+from mote_agent.memory import MemoryStore, StoredMessage, TaskRecord
+from mote_agent.pi_bridge import PiToolBridge
+from mote_agent.pi_client import PiEngineClient
+from mote_agent.pi_runtime import PiAgentRuntime
+from mote_agent.protocol import normalize_conversation_id
+from mote_agent.scheduler import TaskScheduler
 
 logger = logging.getLogger(__name__)
 
@@ -112,13 +112,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         Device tokens bind the identity. The legacy shared token only proves
         "a trusted client", so those callers must name the device explicitly
-        with ``X-Dot-Device``.
+        with ``X-Mote-Device``.
         """
 
         if not auth_required(settings):
-            device = request.headers.get("x-dot-device", "").strip()
+            device = request.headers.get("x-mote-device", "").strip()
             if not device:
-                raise HTTPException(status_code=400, detail="missing X-Dot-Device")
+                raise HTTPException(status_code=400, detail="missing X-Mote-Device")
             return device
         token = bearer_token(request.headers.get("authorization", ""))
         bound = device_for_token(settings, token)
@@ -126,9 +126,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=401, detail="unauthorized")
         if bound:
             return bound
-        device = request.headers.get("x-dot-device", "").strip()
+        device = request.headers.get("x-mote-device", "").strip()
         if not device:
-            raise HTTPException(status_code=400, detail="shared token requires X-Dot-Device")
+            raise HTTPException(status_code=400, detail="shared token requires X-Mote-Device")
         return device
 
     async def on_task_fire(task: TaskRecord, origin: AgentOrigin) -> None:
@@ -173,7 +173,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.history_retention_days > 0:
             retention_task = asyncio.create_task(retention_loop())
         logger.info(
-            "dot-agent %s ready on %s:%s%s",
+            "mote-agent %s ready on %s:%s%s",
             __version__,
             settings.host,
             settings.port,
@@ -189,9 +189,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await manager.stop()
             await llm.close()
             await memory.close()
-            logger.info("dot-agent stopped")
+            logger.info("mote-agent stopped")
 
-    app = FastAPI(title="Dot Agent", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="Mote Agent", version=__version__, lifespan=lifespan)
     app.state.ctx = context
 
     @app.get("/health")
@@ -277,7 +277,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/")
     async def root() -> dict[str, str]:
-        return {"name": "dot-agent", "ws": settings.ws_path, "docs": "/docs"}
+        return {"name": "mote-agent", "ws": settings.ws_path, "docs": "/docs"}
 
     @app.post("/internal/pi/tool")
     async def pi_tool(payload: dict[str, Any], request: Request) -> dict[str, Any]:

@@ -3,8 +3,8 @@ import json
 import httpx
 import pytest
 
-from dot_agent.config import Settings
-from dot_agent.pi_client import PiEngineClient, PiEngineError
+from mote_agent.config import Settings
+from mote_agent.pi_client import PiEngineClient, PiEngineError
 
 
 def _settings() -> Settings:

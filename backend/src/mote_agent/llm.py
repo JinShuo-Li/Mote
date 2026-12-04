@@ -11,8 +11,8 @@ import openai
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletion
 
-from dot_agent import __version__
-from dot_agent.config import Settings
+from mote_agent import __version__
+from mote_agent.config import Settings
 
 logger = logging.getLogger(__name__)
 
@@ -139,7 +139,7 @@ class ModelRouter:
     ) -> ModelChoice:
         if explicit is not None:
             mode = AgentMode(explicit)
-            return ModelChoice(mode, self._model_for(mode), "客户端/调用方指定")
+            return ModelChoice(mode, self._model_for(mode), "Specified by client/caller")
 
         text = text.strip()
         score = 0
@@ -148,47 +148,47 @@ class ModelRouter:
         length = len(text)
         if length >= 160:
             score += 2
-            hints.append("长指令")
+            hints.append("Long instruction")
         elif length >= 80:
             score += 1
-            hints.append("较长指令")
+            hints.append("Moderate instruction")
 
         lowered = text.lower()
         matched = [hint for hint in self.COMPLEX_HINTS if hint in lowered]
         if matched:
             score += 2
-            hints.append(f"复杂意图({matched[0]})")
+            hints.append(f"Complex intent ({matched[0]})")
 
         multi = [hint for hint in self.MULTI_STEP_HINTS if hint in lowered]
         if multi:
             score += 1
-            hints.append("多步骤")
+            hints.append("Multi-step")
 
         # Screen-local actions should use the fast model even when the
         # request is phrased as a longer sentence; waiting for the reasoning
-        # model is the main source of "Dot is slow" feedback.
+        # model is the main source of "Mote is slow" feedback.
         ui_intent = any(hint in lowered for hint in self.UI_HINTS)
         if has_ui and ui_intent and not multi and length <= 100:
             return ModelChoice(
                 AgentMode.FAST,
                 self.fast_model,
-                "屏幕内操作",
+                "On-screen action",
             )
 
         if has_ui and length <= 60 and score == 0:
             score -= 1
-            hints.append("有屏幕上下文")
+            hints.append("Has screen context")
 
         if score >= 1:
             return ModelChoice(
                 AgentMode.REASONING,
                 self.reasoning_model,
-                "、".join(hints) or "复杂指令",
+                ", ".join(hints) or "Complex instruction",
             )
         return ModelChoice(
             AgentMode.FAST,
             self.fast_model,
-            "、".join(hints) or "简单/屏幕内指令",
+            ", ".join(hints) or "Simple / on-screen instruction",
         )
 
     def _model_for(self, mode: AgentMode) -> str:
@@ -203,7 +203,7 @@ class LLMClient:
             base_url=settings.opencode_api_base.rstrip("/"),
             timeout=settings.llm_timeout_s,
             max_retries=1,
-            default_headers={"User-Agent": f"dot-agent/{__version__}"},
+            default_headers={"User-Agent": f"mote-agent/{__version__}"},
         )
 
     @property
@@ -220,14 +220,14 @@ class LLMClient:
         max_tokens: int | None = None,
     ) -> ChatCompletion:
         if not self.configured:
-            raise LLMError("OPENCODE_API_KEY 未配置", retryable=False)
+            raise LLMError("OPENCODE_API_KEY is not configured", retryable=False)
 
         kwargs: dict[str, Any] = {
             "model": choice.model,
             "messages": messages,
             "max_tokens": max_tokens or self._settings.llm_max_tokens,
             "extra_headers": {
-                "x-opencode-session": session_id or "dot-agent",
+                "x-opencode-session": session_id or "mote-agent",
             },
         }
         if choice.mode is AgentMode.FAST:
@@ -242,15 +242,17 @@ class LLMClient:
         try:
             return await self._client.chat.completions.create(**kwargs)
         except openai.APITimeoutError as exc:
-            raise LLMTimeoutError("模型调用超时") from exc
+            raise LLMTimeoutError("Model request timed out") from exc
         except openai.APIConnectionError as exc:
-            raise LLMNetworkError("无法连接模型服务") from exc
+            raise LLMNetworkError("Could not reach model service") from exc
         except openai.APIStatusError as exc:
             retryable = exc.status_code >= 500 or exc.status_code == 429
             logger.warning("LLM HTTP %s: %s", exc.status_code, exc.message)
-            raise LLMError(f"模型服务返回 {exc.status_code}", retryable=retryable) from exc
+            raise LLMError(
+                f"Model service returned HTTP {exc.status_code}", retryable=retryable
+            ) from exc
         except openai.OpenAIError as exc:
-            raise LLMError(f"模型调用失败：{exc}") from exc
+            raise LLMError(f"Model request failed: {exc}") from exc
 
     async def close(self) -> None:
         await self._client.close()

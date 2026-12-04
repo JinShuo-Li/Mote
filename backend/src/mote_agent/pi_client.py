@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from dot_agent.config import Settings
+from mote_agent.config import Settings
 
 logger = logging.getLogger(__name__)
 

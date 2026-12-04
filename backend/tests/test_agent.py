@@ -5,12 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from dot_agent.agent import AgentRuntime
-from dot_agent.config import Settings
-from dot_agent.connection import DeviceState
-from dot_agent.llm import AgentMode, ModelChoice
-from dot_agent.memory import MemoryStore, TaskRecord
-from dot_agent.protocol import (
+from mote_agent.agent import AgentRuntime
+from mote_agent.config import Settings
+from mote_agent.connection import DeviceState
+from mote_agent.llm import AgentMode, ModelChoice
+from mote_agent.memory import MemoryStore, TaskRecord
+from mote_agent.protocol import (
     ActionResultData,
     ActionSpec,
     ForegroundApp,
@@ -19,7 +19,7 @@ from dot_agent.protocol import (
     UINode,
     UserMessageData,
 )
-from dot_agent.scheduler import TaskScheduler
+from mote_agent.scheduler import TaskScheduler
 
 
 class FakeFunction:
@@ -424,7 +424,7 @@ async def test_scheduled_routine_blocks_side_effect_tools(env):
 async def test_render_proactive(env):
     runtime, llm, _, _ = env
     llm.responses.append(_completion("今天 9:30 有例会，记得带伞。"))
-    from dot_agent.memory import TaskRecord
+    from mote_agent.memory import TaskRecord
 
     task = TaskRecord(
         id="task-1",

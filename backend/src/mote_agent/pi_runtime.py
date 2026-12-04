@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import logging
 
-from dot_agent.agent import AgentOrigin, AgentRuntime, TurnStats, _add_usage
-from dot_agent.config import Settings
-from dot_agent.connection import Connection, DeviceState
-from dot_agent.llm import (
+from mote_agent.agent import AgentOrigin, AgentRuntime, TurnStats, _add_usage
+from mote_agent.config import Settings
+from mote_agent.connection import Connection, DeviceState
+from mote_agent.llm import (
     AgentMode,
     LLMClient,
     LLMError,
@@ -15,10 +15,10 @@ from dot_agent.llm import (
     LLMTimeoutError,
     ModelChoice,
 )
-from dot_agent.memory import MemoryStore, TaskRecord
-from dot_agent.pi_client import PiEngineClient, PiEngineError
-from dot_agent.protocol import UserMessageData, new_message_id
-from dot_agent.scheduler import TaskScheduler
+from mote_agent.memory import MemoryStore, TaskRecord
+from mote_agent.pi_client import PiEngineClient, PiEngineError
+from mote_agent.protocol import UserMessageData, new_message_id
+from mote_agent.scheduler import TaskScheduler
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +108,7 @@ class PiAgentRuntime(AgentRuntime):
         except PiEngineError as exc:
             detail = str(exc)
             if _is_network_error(detail):
-                raise LLMNetworkError(f"无法连接模型服务：{detail}") from exc
+                raise LLMNetworkError(f"Could not reach model service: {detail}") from exc
             # An empty httpx read timeout means the whole run exceeded the
             # Python-side budget; that is a timeout, not a provider 5xx.
             if detail.rstrip().endswith("Pi engine request failed:"):
@@ -122,7 +122,7 @@ class PiAgentRuntime(AgentRuntime):
 
         text = str(result.get("text") or "").strip()
         if not text:
-            text = "我暂时没能生成回复，请换一种说法再试。"
+            text = "I couldn't generate a response just now. Please try rephrasing."
         await self._safe_reply(
             connection,
             state.device_id,
@@ -144,7 +144,10 @@ class PiAgentRuntime(AgentRuntime):
         base = await self._build_system_prompt(state, origin)
         summary, _covered = await self.memory.get_summary(state.device_id, conversation_id)
         if summary:
-            base += f"\n\n本对话较早内容的摘要（仅供理解上下文）：\n{summary}\n"
+            base += (
+                "\n\nSummary of earlier messages in this conversation (for context only):\n"
+                f"{summary}\n"
+            )
         recent = await self.memory.recent_messages(
             state.device_id, limit=12, conversation_id=conversation_id
         )
@@ -156,7 +159,7 @@ class PiAgentRuntime(AgentRuntime):
             recent = recent[:-1]
         if recent:
             history = "\n".join(f"{item.role}: {item.content[:1000]}" for item in recent[-10:])
-            base += f"\n\n最近对话（仅作上下文，不要重复）：\n{history}"
+            base += f"\n\nRecent conversation (for context only, do not repeat):\n{history}"
         return base
 
     async def run_scheduled_routine(
@@ -168,8 +171,10 @@ class PiAgentRuntime(AgentRuntime):
                 origin,
             )
         origin = "scheduled_routine"
-        fallback = f"⏰ {task.name}：{task.prompt}"
-        choice = ModelChoice(AgentMode.REASONING, self.settings.reasoning_model, "定时简报")
+        fallback = f"⏰ {task.name}: {task.prompt}"
+        choice = ModelChoice(
+            AgentMode.REASONING, self.settings.reasoning_model, "Scheduled briefing"
+        )
         system_prompt = await self._routine_system_prompt(task)
         payload = {
             "request_id": new_message_id("pi-routine"),
@@ -180,7 +185,7 @@ class PiAgentRuntime(AgentRuntime):
             "model": choice.model,
             "thinking_level": self.settings.reasoning_effort,
             "system_prompt": system_prompt,
-            "user_text": "请根据以上任务生成一条简洁的中文简报。",
+            "user_text": "Please generate a concise English briefing based on the task above.",
             "tools": [tool["function"] for tool in self.tools_for("scheduled_routine")],
             "policy": {
                 "mobile_ui": False,

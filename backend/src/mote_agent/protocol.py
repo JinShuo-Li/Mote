@@ -69,28 +69,28 @@ def parse_client_message(raw: str | bytes, max_bytes: int = 262_144) -> Envelope
         try:
             raw = raw.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise ProtocolError("消息不是合法 UTF-8") from exc
+            raise ProtocolError("Message is not valid UTF-8") from exc
     else:
         size = len(raw.encode("utf-8"))
 
     if size > max_bytes:
-        raise ProtocolError(f"消息过大：{size} > {max_bytes}")
+        raise ProtocolError(f"Message too large: {size} > {max_bytes}")
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise ProtocolError("消息不是合法 JSON") from exc
+        raise ProtocolError("Message is not valid JSON") from exc
     if not isinstance(payload, dict):
-        raise ProtocolError("消息必须是 JSON 对象")
+        raise ProtocolError("Message must be a JSON object")
 
     try:
         envelope = Envelope.model_validate(payload)
     except Exception as exc:  # pydantic ValidationError
-        raise ProtocolError(f"消息信封非法：{exc}") from exc
+        raise ProtocolError(f"Invalid message envelope: {exc}") from exc
 
     if envelope.v != PROTOCOL_VERSION:
-        raise ProtocolError(f"不支持的协议版本：{envelope.v}")
+        raise ProtocolError(f"Unsupported protocol version: {envelope.v}")
     if envelope.type not in CLIENT_MESSAGE_TYPES:
-        raise ProtocolError(f"未知的客户端消息类型：{envelope.type}")
+        raise ProtocolError(f"Unknown client message type: {envelope.type}")
     return envelope
 
 
@@ -176,7 +176,7 @@ def normalize_screen_context(data: dict[str, Any], max_nodes: int = 160) -> Scre
     """
     original_nodes = data.get("nodes", [])
     if not isinstance(original_nodes, list):
-        raise ProtocolError("ui_tree.nodes 必须是数组")
+        raise ProtocolError("ui_tree.nodes must be an array")
 
     cleaned: list[dict[str, Any]] = []
     for node in original_nodes:
@@ -207,7 +207,7 @@ def normalize_screen_context(data: dict[str, Any], max_nodes: int = 160) -> Scre
     try:
         return ScreenContext.model_validate(payload)
     except Exception as exc:
-        raise ProtocolError(f"ui_tree 非法：{exc}") from exc
+        raise ProtocolError(f"Invalid ui_tree: {exc}") from exc
 
 
 DEFAULT_CONVERSATION_ID = "default"
@@ -229,7 +229,7 @@ class HelloData(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     device_id: str = Field(min_length=1, max_length=128)
-    platform: Literal["android"] = "android"
+    platform: Literal["android", "windows"] = "android"
     app_version: str = ""
     last_received_seq: int = Field(default=0, ge=0)
     capabilities: dict[str, bool] = Field(default_factory=dict)
@@ -300,7 +300,7 @@ class ActionSpec(BaseModel):
     @model_validator(mode="after")
     def _check_required(self) -> ActionSpec:
         if self.type == "tap" and (self.x is None or self.y is None):
-            raise ValueError("tap 需要 x 和 y")
+            raise ValueError("tap requires x and y")
         if self.type == "swipe":
             missing = [
                 name
@@ -308,11 +308,11 @@ class ActionSpec(BaseModel):
                 if getattr(self, name) is None
             ]
             if missing:
-                raise ValueError(f"swipe 缺少参数：{', '.join(missing)}")
+                raise ValueError(f"swipe missing parameters: {', '.join(missing)}")
         if self.type == "input_text" and self.text is None:
-            raise ValueError("input_text 需要 text")
+            raise ValueError("input_text requires text")
         if self.type == "open_app" and not (self.package or self.app_name):
-            raise ValueError("open_app 需要 package 或 app_name")
+            raise ValueError("open_app requires package or app_name")
         return self
 
     def to_wire(self) -> dict[str, Any]:

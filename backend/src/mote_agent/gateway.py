@@ -10,10 +10,10 @@ from collections.abc import Awaitable, Callable
 from fastapi import WebSocket
 from starlette.websockets import WebSocketDisconnect
 
-from dot_agent.auth import auth_required, bearer_token, device_for_token
-from dot_agent.config import Settings
-from dot_agent.connection import Connection, ConnectionClosed, ConnectionManager
-from dot_agent.protocol import (
+from mote_agent.auth import auth_required, bearer_token, device_for_token
+from mote_agent.config import Settings
+from mote_agent.connection import Connection, ConnectionClosed, ConnectionManager
+from mote_agent.protocol import (
     ActionResultData,
     ApprovalResponseData,
     CancelData,
@@ -76,7 +76,7 @@ class WebSocketGateway:
             raise
         except Exception:
             logger.exception("websocket handler crashed")
-            await self._send_error(connection, "INTERNAL", "服务端内部错误", retryable=True)
+            await self._send_error(connection, "INTERNAL", "Internal server error", retryable=True)
         finally:
             await self.manager.unbind(connection)
 
@@ -101,14 +101,14 @@ class WebSocketGateway:
         try:
             envelope = parse_client_message(raw, self.settings.ws_max_message_bytes)
             if envelope.type != "hello":
-                raise ProtocolError("握手必须先发送 hello")
+                raise ProtocolError("Handshake must start with hello")
             hello = HelloData.model_validate(envelope.data)
         except ProtocolError as exc:
             await self._send_error(connection, exc.code, str(exc))
             await connection.close(4400, "bad handshake")
             return None
         except Exception as exc:
-            await self._send_error(connection, "BAD_MESSAGE", f"hello 非法：{exc}")
+            await self._send_error(connection, "BAD_MESSAGE", f"Invalid hello: {exc}")
             await connection.close(4400, "bad handshake")
             return None
 
@@ -120,7 +120,9 @@ class WebSocketGateway:
             raw = await connection.websocket.receive_text()
             connection.touch()
             if not connection.allow_message():
-                await self._send_error(connection, "RATE_LIMITED", "消息过于频繁", retryable=True)
+                await self._send_error(
+                    connection, "RATE_LIMITED", "Rate limit exceeded", retryable=True
+                )
                 await connection.close(4429, "rate limited")
                 return
             try:
@@ -133,7 +135,7 @@ class WebSocketGateway:
     async def _dispatch(self, connection: Connection, msg_type: str, data: dict) -> None:
         try:
             if msg_type == "hello":
-                await self._send_error(connection, "BAD_MESSAGE", "连接已完成握手")
+                await self._send_error(connection, "BAD_MESSAGE", "Handshake already completed")
             elif msg_type == "user_message":
                 await self._dispatch_user_message(connection, data)
             elif msg_type == "cancel":
@@ -159,10 +161,10 @@ class WebSocketGateway:
             elif msg_type == "pong":
                 connection.touch()
             else:  # pragma: no cover - parse_client_message already filters
-                await self._send_error(connection, "BAD_MESSAGE", f"未处理的消息：{msg_type}")
+                await self._send_error(connection, "BAD_MESSAGE", f"Unhandled message: {msg_type}")
         except (ValueError, ProtocolError) as exc:
             logger.info("invalid %s payload: %s", msg_type, exc)
-            await self._send_error(connection, "BAD_MESSAGE", f"{msg_type} 负载非法：{exc}")
+            await self._send_error(connection, "BAD_MESSAGE", f"Invalid {msg_type} payload: {exc}")
         except ConnectionClosed:
             raise
 
@@ -172,7 +174,7 @@ class WebSocketGateway:
         # turn, even if the previous agent run is still finishing.
         await connection.expire_approvals(reason="superseded")
         if self.on_user_message is None:
-            await self._send_error(connection, "INTERNAL", "Agent 尚未就绪", retryable=True)
+            await self._send_error(connection, "INTERNAL", "Agent is not ready yet", retryable=True)
             return
         task = asyncio.create_task(self._run_agent(connection, message))
         connection.tasks.add(task)
@@ -189,7 +191,10 @@ class WebSocketGateway:
         except Exception:
             logger.exception("agent handler failed")
             await self._send_error(
-                connection, "INTERNAL", "处理指令失败，请稍后重试", retryable=True
+                connection,
+                "INTERNAL",
+                "Failed to process instruction. Please try again later.",
+                retryable=True,
             )
 
     def _update_screen(self, connection: Connection, data: dict) -> None:

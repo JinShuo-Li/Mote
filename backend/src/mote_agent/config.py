@@ -11,12 +11,12 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_file=".env",
-        env_prefix="DOT_",
+        env_prefix="MOTE_",
         extra="ignore",
         case_sensitive=False,
     )
 
-    app_name: str = "dot-agent"
+    app_name: str = "mote-agent"
     app_version: str = "0.1.0"
     host: str = "0.0.0.0"
     port: int = 8787
@@ -26,9 +26,9 @@ class Settings(BaseSettings):
     # precedence over the shared token and binds the WebSocket / HTTP identity
     # to the token, so removing an entry revokes that device.
     device_tokens: dict[str, str] = Field(
-        default_factory=dict, validation_alias="DOT_DEVICE_TOKENS"
+        default_factory=dict, validation_alias="MOTE_DEVICE_TOKENS"
     )
-    db_path: Path = Path("data/dot_agent.db")
+    db_path: Path = Path("data/mote_agent.db")
     history_retention_days: int = Field(default=0, ge=0, le=3650)
     log_level: str = "INFO"
 

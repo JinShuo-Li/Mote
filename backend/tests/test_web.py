@@ -3,8 +3,8 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from dot_agent.config import Settings
-from dot_agent.web import WebError, WebService
+from mote_agent.config import Settings
+from mote_agent.web import WebError, WebService
 
 
 def make_settings(**overrides) -> Settings:

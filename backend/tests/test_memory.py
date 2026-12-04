@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import aiosqlite
 import pytest
 
-from dot_agent.memory import MemoryStore, TaskRecord
+from mote_agent.memory import MemoryStore, TaskRecord
 
 
 @pytest.fixture

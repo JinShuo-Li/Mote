@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# One-shot deployment of the Dot backend to a Raspberry Pi over Tailscale SSH.
+# One-shot deployment of the Mote backend to a Raspberry Pi over Tailscale SSH.
 #
 # Usage:
 #   ./scripts/deploy.sh                 # deploy code + deps + user systemd service
 #   ./scripts/deploy.sh --with-env      # also copy local backend/.env (secrets)
 #
 # Overridable environment:
-#   PI_HOST=100.113.13.62  PI_USER=lijs  REMOTE_DIR=/home/lijs/dot-agent
-#   DOT_PORT=8787          SERVICE_NAME=do-agent
+#   PI_HOST=100.113.13.62  PI_USER=lijs  REMOTE_DIR=/home/lijs/mote-agent
+#   MOTE_PORT=8787         SERVICE_NAME=mote-agent
 set -euo pipefail
 
 PI_HOST="${PI_HOST:-100.113.13.62}"
 PI_USER="${PI_USER:-lijs}"
-DOT_PORT="${DOT_PORT:-8787}"
-SERVICE_NAME="${SERVICE_NAME:-do-agent}"
+MOTE_PORT="${MOTE_PORT:-8787}"
+SERVICE_NAME="${SERVICE_NAME:-mote-agent}"
 NODE_VERSION="${NODE_VERSION:-22.19.0}"
 WITH_ENV=0
 for arg in "$@"; do
@@ -39,7 +39,7 @@ ssh "${SSH_OPTS[@]}" "$SSH_TARGET" 'echo "connected: $(hostname) ($(uname -m))"'
     || fail "cannot SSH to ${SSH_TARGET}. Check Tailscale and SSH keys."
 
 REMOTE_HOME="$(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" 'printf %s "$HOME"')"
-REMOTE_DIR="${REMOTE_DIR:-${REMOTE_HOME}/dot-agent}"
+REMOTE_DIR="${REMOTE_DIR:-${REMOTE_HOME}/mote-agent}"
 REMOTE_BACKEND="${REMOTE_DIR}/backend"
 REMOTE_USER="$(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" 'id -un')"
 REMOTE_GROUP="$(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" 'id -gn')"
@@ -94,7 +94,7 @@ else
         if [ ! -f .env ]; then
             cp .env.example .env
             chmod 600 .env
-            echo 'created .env from .env.example: fill in OPENCODE_API_KEY and DOT_AUTH_TOKEN'
+            echo 'created .env from .env.example: fill in OPENCODE_API_KEY and MOTE_AUTH_TOKEN'
         else
             chmod 600 .env
             echo '.env already present; left unchanged'
@@ -135,9 +135,9 @@ log "rendering and installing user systemd unit"
 RENDERED="$(mktemp)"
 trap 'rm -f "$RENDERED"' EXIT
 sed \
-    -e "s|%h/dot-agent/backend|${REMOTE_BACKEND}|g" \
-    -e "s|--port 8787|--port ${DOT_PORT}|g" \
-    "${BACKEND_DIR}/systemd/do-agent.service" > "$RENDERED"
+    -e "s|%h/mote-agent/backend|${REMOTE_BACKEND}|g" \
+    -e "s|--port 8787|--port ${MOTE_PORT}|g" \
+    "${BACKEND_DIR}/systemd/mote-agent.service" > "$RENDERED"
 scp -q "${SSH_OPTS[@]}" "$RENDERED" "${SSH_TARGET}:/tmp/${SERVICE_NAME}.service"
 ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "
     set -e

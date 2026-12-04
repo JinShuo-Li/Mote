@@ -1,9 +1,9 @@
 from fastapi.testclient import TestClient
 
-from dot_agent.config import Settings
-from dot_agent.connection import DeviceState
-from dot_agent.main import create_app
-from dot_agent.protocol import (
+from mote_agent.config import Settings
+from mote_agent.connection import DeviceState
+from mote_agent.main import create_app
+from mote_agent.protocol import (
     ActionResultData,
     ActionSpec,
     ForegroundApp,

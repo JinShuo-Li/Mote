@@ -13,9 +13,9 @@ from typing import Any
 
 from fastapi import WebSocket
 
-from dot_agent import __version__
-from dot_agent.config import Settings
-from dot_agent.protocol import (
+from mote_agent import __version__
+from mote_agent.config import Settings
+from mote_agent.protocol import (
     BRIEFING_CONVERSATION_ID,
     ActionResultData,
     ActionSpec,
@@ -29,7 +29,7 @@ from dot_agent.protocol import (
     normalize_screen_context,
     utc_now,
 )
-from dot_agent.risk import RiskAssessment, approval_expires_at, display_action
+from mote_agent.risk import RiskAssessment, approval_expires_at, display_action
 
 logger = logging.getLogger(__name__)
 
@@ -203,7 +203,7 @@ class Connection:
             try:
                 return await asyncio.wait_for(future, timeout_ms / 1000 + 3)
             except TimeoutError as exc:
-                raise ActionTimeout(f"动作执行超时：{action.type}") from exc
+                raise ActionTimeout(f"Action timed out: {action.type}") from exc
         finally:
             self._pending_actions.pop(action_id, None)
 
@@ -245,7 +245,7 @@ class Connection:
                 return await asyncio.wait_for(future, timeout)
             except TimeoutError as exc:
                 await self._notify_approval_expired(request_id, turn_id, "timeout")
-                raise ApprovalTimeout("审批超时，已按拒绝处理") from exc
+                raise ApprovalTimeout("Approval timed out and was treated as denied.") from exc
         finally:
             self._pending_approvals.pop(request_id, None)
 
@@ -253,9 +253,9 @@ class Connection:
         self, request_id: str, turn_id: str, reason: ApprovalExpiryReason
     ) -> None:
         messages = {
-            "timeout": "审批已过期，操作已取消",
-            "superseded": "新指令已覆盖该审批，操作已取消",
-            "disconnected": "连接已断开，审批已作废",
+            "timeout": "Approval expired; action cancelled.",
+            "superseded": "Superseded by a new instruction; action cancelled.",
+            "disconnected": "Connection lost; approval invalidated.",
         }
         with contextlib.suppress(ConnectionClosed):
             await self.send_event(
@@ -264,7 +264,7 @@ class Connection:
                     "request_id": request_id,
                     "turn_id": turn_id,
                     "reason": reason,
-                    "message": messages.get(reason, "审批已失效，操作已取消"),
+                    "message": messages.get(reason, "Approval invalidated; action cancelled."),
                 },
             )
 
@@ -301,7 +301,9 @@ class Connection:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-        await self.send_transient("agent_status", {"state": "idle", "detail": "已停止当前任务"})
+        await self.send_transient(
+            "agent_status", {"state": "idle", "detail": "Stopped current task"}
+        )
         return len(tasks)
 
     def resolve_action(self, result: ActionResultData) -> bool:

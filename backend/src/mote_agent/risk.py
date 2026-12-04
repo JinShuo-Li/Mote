@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
-from dot_agent.protocol import ActionSpec, ScreenContext, UINode
+from mote_agent.protocol import ActionSpec, ScreenContext, UINode
 
 
 class RiskLevel(StrEnum):
@@ -151,11 +151,32 @@ SECRET_FIELD_HINTS = (
 )
 
 _CATEGORY_RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
-    ("payment", PAYMENT_KEYWORDS, "确认支付/资金操作"),
-    ("delete", DELETE_KEYWORDS, "确认删除/破坏性操作"),
-    ("send", SEND_KEYWORDS, "确认发送/发布操作"),
-    ("privacy", PRIVACY_KEYWORDS, "确认隐私/授权操作"),
-    ("system", SYSTEM_KEYWORDS, "确认系统变更操作"),
+    (
+        "payment",
+        PAYMENT_KEYWORDS + ("pay", "transfer", "checkout", "purchase", "withdraw"),
+        "Confirm Payment / Financial Action",
+    ),
+    (
+        "delete",
+        DELETE_KEYWORDS + ("delete", "remove", "uninstall", "clear", "erase", "logout", "sign out"),
+        "Confirm Deletion / Destructive Action",
+    ),
+    (
+        "send",
+        SEND_KEYWORDS + ("send", "post", "publish", "reply", "submit", "call", "email"),
+        "Confirm Send / Publish Action",
+    ),
+    (
+        "privacy",
+        PRIVACY_KEYWORDS
+        + ("password", "otp", "verification code", "contacts", "location", "camera", "permission"),
+        "Confirm Privacy / Permission Action",
+    ),
+    (
+        "system",
+        SYSTEM_KEYWORDS + ("install", "system settings", "accessibility", "device admin"),
+        "Confirm System Change",
+    ),
 )
 
 
@@ -281,7 +302,7 @@ def assess_action(
     recent: Sequence[str] | None = None,
 ) -> RiskAssessment:
     if action.type in ("back", "home", "open_app"):
-        return RiskAssessment(RiskLevel.LOW, "常规操作", "系统导航/打开应用")
+        return RiskAssessment(RiskLevel.LOW, "Routine Action", "System navigation / open app")
 
     target = _target_text(action, screen)
     hits = _match_categories(target)
@@ -294,8 +315,8 @@ def assess_action(
         if is_secret_input(action, screen):
             return RiskAssessment(
                 RiskLevel.HIGH,
-                "确认输入敏感信息",
-                f"当前输入框涉及「{hint[:40]}」，输入内容需要人工确认",
+                "Confirm Sensitive Input",
+                f"Focused field '{hint[:40]}' may contain sensitive data and requires confirmation",
                 ("privacy",),
             )
         # Typing an OTP-looking code (4-8 digits) into an unlabeled field is
@@ -304,15 +325,21 @@ def assess_action(
         if (
             value.isdigit()
             and 4 <= len(value) <= 8
-            and (_is_payment_app(screen) or any(w in hint for w in ("登录", "验证", "绑定")))
+            and (
+                _is_payment_app(screen)
+                or any(
+                    w in hint.lower()
+                    for w in ("登录", "验证", "绑定", "login", "verify", "code", "otp")
+                )
+            )
         ):
             return RiskAssessment(
                 RiskLevel.HIGH,
-                "确认输入验证码",
-                "检测到疑似验证码/密码输入",
+                "Confirm Verification Code Input",
+                "Detected suspected verification code or PIN entry",
                 ("privacy",),
             )
-        search_hint = any(word in hint.lower() for word in ("搜索", "search", "查找"))
+        search_hint = any(word in hint.lower() for word in ("搜索", "search", "查找", "find"))
         # Typing a plain amount inside a payment app is the first half of a
         # transfer; treat it as high risk even when the field label is generic.
         if (
@@ -323,15 +350,15 @@ def assess_action(
         ):
             return RiskAssessment(
                 RiskLevel.HIGH,
-                "确认输入金额",
-                "当前处于资金类应用，输入内容可能是金额或账号",
+                "Confirm Amount Input",
+                "Inside a financial app; entered value may be a payment amount or account",
                 ("payment",),
             )
         if action.submit and not search_hint:
             return RiskAssessment(
                 RiskLevel.HIGH,
-                "确认提交/发送操作",
-                "输入后回车可能直接发送消息或提交表单",
+                "Confirm Submit / Send Action",
+                "Submitting input may immediately send a message or submit a form",
                 ("send",),
             )
 
@@ -341,7 +368,7 @@ def assess_action(
         return RiskAssessment(
             RiskLevel.HIGH,
             primary[1],
-            f"目标操作涉及：{'、'.join(title for _, title in hits[:2])}",
+            f"Target action involves: {', '.join(title for _, title in hits[:2])}",
             names,
         )
 
@@ -352,8 +379,9 @@ def assess_action(
         typed = bool(recent) and "input_text" in (recent or ())
         return RiskAssessment(
             RiskLevel.HIGH,
-            "确认资金操作",
-            "当前处于资金类应用，且即将点击确认按钮" + ("（本轮已输入内容）" if typed else ""),
+            "Confirm Financial Action",
+            "Inside a financial app and about to tap a confirmation button"
+            + (" (text entered this turn)" if typed else ""),
             ("payment",),
         )
 
@@ -367,7 +395,8 @@ def assess_action(
             return RiskAssessment(
                 RiskLevel.HIGH,
                 title,
-                f"用户指令涉及敏感操作，且即将点击「{action.target_text or '确认按钮'}」",
+                "User instruction involves a sensitive action and is about to tap "
+                f"'{action.target_text or 'Confirm'}'",
                 (name,),
             )
 
@@ -376,12 +405,12 @@ def assess_action(
     if action.type in ("tap", "swipe") and _is_payment_app(screen) and _match_categories(user_text):
         return RiskAssessment(
             RiskLevel.MEDIUM,
-            "资金类应用操作",
-            "当前处于资金类应用，已记录该操作",
+            "Financial App Action",
+            "Inside a financial app; action has been logged",
             tuple(name for name, _ in _match_categories(user_text)),
         )
 
-    return RiskAssessment(RiskLevel.LOW, "常规操作", "未检测到敏感操作")
+    return RiskAssessment(RiskLevel.LOW, "Routine Action", "No sensitive action detected")
 
 
 def display_action(action: ActionSpec, screen: ScreenContext | None = None) -> dict:

@@ -20,11 +20,11 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
-from dot_agent.config import Settings
+from mote_agent.config import Settings
 
 logger = logging.getLogger(__name__)
 
-USER_AGENT = "DotAgent/0.1 (+https://github.com/JinShuo-Li/Mote)"
+USER_AGENT = "MoteAgent/0.1 (+https://github.com/JinShuo-Li/Mote)"
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 ALLOWED_CONTENT_TYPES = (
     "text/html",
@@ -101,14 +101,14 @@ def _normalize_url(raw: str) -> str:
     parsed = urlparse(value)
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https"):
-        raise WebError("只允许抓取 http/https 链接")
+        raise WebError("Only http/https URLs are allowed")
     if parsed.username or parsed.password:
-        raise WebError("链接不能包含账号或密码")
+        raise WebError("URL must not contain credentials")
     if not parsed.hostname:
-        raise WebError("链接缺少主机名")
+        raise WebError("URL is missing a hostname")
     port = parsed.port or (443 if scheme == "https" else 80)
     if port not in (80, 443):
-        raise WebError("只允许访问 80/443 端口")
+        raise WebError("Only ports 80 and 443 are allowed")
     cleaned = parsed._replace(fragment="")
     return cleaned.geturl()
 
@@ -140,7 +140,7 @@ class WebService:
         parsed = urlparse(url)
         host = parsed.hostname
         if not host:
-            raise WebError("链接缺少主机名")
+            raise WebError("URL is missing a hostname")
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         try:
             infos = await asyncio.to_thread(
@@ -150,7 +150,7 @@ class WebService:
                 type=socket.SOCK_STREAM,
             )
         except OSError as exc:
-            raise WebError("无法解析目标域名") from exc
+            raise WebError("Could not resolve target hostname") from exc
         for info in infos:
             address = info[4][0].split("%", 1)[0]
             try:
@@ -158,7 +158,7 @@ class WebService:
             except ValueError:
                 continue
             if ip in TAILSCALE_CGNAT or not ip.is_global:
-                raise WebError("拒绝访问内网、回环或专用地址")
+                raise WebError("Access to private, loopback, or reserved addresses is denied")
 
     def _remember_urls(
         self,
@@ -207,10 +207,10 @@ class WebService:
     def _search_endpoint(self) -> str:
         base = self.settings.search_base_url.strip().rstrip("/")
         if not base:
-            raise WebError("未配置 DOT_SEARCH_BASE_URL")
+            raise WebError("MOTE_SEARCH_BASE_URL is not configured")
         parsed = urlparse(base)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise WebError("搜索服务地址无效")
+            raise WebError("Invalid search service URL")
         if not base.endswith("/search"):
             base += "/search"
         return base
@@ -224,12 +224,12 @@ class WebService:
         max_results: int | None = None,
     ) -> dict[str, Any]:
         if not self.settings.web_enabled:
-            raise WebError("联网搜索未启用")
+            raise WebError("Web search is disabled")
         if self.settings.search_provider == "none":
-            raise WebError("搜索未启用")
+            raise WebError("Search provider is disabled")
         clean_query = " ".join(query.split())[:300]
         if not clean_query:
-            raise WebError("搜索关键词不能为空")
+            raise WebError("Search query cannot be empty")
         limit = max(1, min(max_results or self.settings.web_max_results, 10))
 
         cache_key = f"search:{clean_query}:{limit}"
@@ -277,7 +277,7 @@ class WebService:
         params = {
             "q": query,
             "format": "json",
-            "language": "zh-CN",
+            "language": "en-US",
             "safesearch": "1",
             "pageno": "1",
         }
@@ -285,13 +285,15 @@ class WebService:
             async with self._client() as client:
                 response = await client.get(self._search_endpoint(), params=params)
         except httpx.HTTPError as exc:
-            raise WebError("搜索服务暂时不可用") from exc
+            raise WebError("Search service is temporarily unavailable") from exc
         if response.status_code != 200:
-            raise WebError(f"搜索服务返回 HTTP {response.status_code}")
+            raise WebError(f"Search service returned HTTP {response.status_code}")
         try:
             payload = response.json()
         except ValueError as exc:
-            raise WebError("搜索服务返回了非 JSON 内容，请确认 SearXNG 已开启 json 格式") from exc
+            raise WebError(
+                "Search service returned non-JSON content; ensure SearXNG json format is enabled"
+            ) from exc
 
         results: list[dict[str, str]] = []
         for item in payload.get("results") or []:
@@ -315,19 +317,19 @@ class WebService:
         endpoint = self.settings.bing_base_url.strip().rstrip("/") + "/search"
         parsed = urlparse(endpoint)
         if parsed.scheme != "https" or not parsed.hostname:
-            raise WebError("Bing RSS 地址无效")
+            raise WebError("Invalid Bing RSS URL")
         params = {"q": query, "format": "rss", "count": str(limit)}
         try:
             async with self._client(follow_redirects=True) as client:
                 response = await client.get(endpoint, params=params)
         except httpx.HTTPError as exc:
-            raise WebError("Bing 搜索暂时不可用") from exc
+            raise WebError("Bing search is temporarily unavailable") from exc
         if response.status_code != 200:
-            raise WebError(f"Bing 搜索返回 HTTP {response.status_code}")
+            raise WebError(f"Bing search returned HTTP {response.status_code}")
         try:
             root = ET.fromstring(response.text)
         except ET.ParseError as exc:
-            raise WebError("Bing 搜索返回了无法解析的内容") from exc
+            raise WebError("Bing search returned unparseable content") from exc
 
         results: list[dict[str, str]] = []
         for item in root.iter("item"):
@@ -356,11 +358,13 @@ class WebService:
         max_chars: int | None = None,
     ) -> dict[str, Any]:
         if not self.settings.web_enabled:
-            raise WebError("联网抓取未启用")
+            raise WebError("Web fetch is disabled")
         self._remember_urls(device_id, turn_id, _urls_in_text(user_text))
         normalized = _normalize_url(url)
         if not self._is_allowed(device_id, turn_id, normalized):
-            raise WebError("该链接不在本轮用户消息或搜索结果中，已拒绝抓取")
+            raise WebError(
+                "URL is not from the current user message or search results; fetch denied"
+            )
         limit = max(500, min(max_chars or self.settings.web_max_chars, 20_000))
         cache_key = f"fetch:{normalized}:{limit}"
         cached = self._cached(cache_key)
@@ -387,29 +391,29 @@ class WebService:
                     if response.status_code in REDIRECT_STATUSES:
                         location = response.headers.get("location")
                         if not location:
-                            raise WebError("重定向缺少 Location")
+                            raise WebError("Redirect missing Location header")
                         next_url = _normalize_url(urljoin(current, location))
                         next_host = _url_host(next_url)
                         if next_host != initial_host and not self._is_allowed(
                             device_id, turn_id, next_url
                         ):
-                            raise WebError("拒绝跨站重定向")
+                            raise WebError("Cross-site redirect denied")
                         current = next_url
                         continue
                     if response.status_code >= 400:
-                        raise WebError(f"目标页面返回 HTTP {response.status_code}")
+                        raise WebError(f"Target page returned HTTP {response.status_code}")
                     content_type = (response.headers.get("content-type") or "").lower()
                     if not any(item in content_type for item in ALLOWED_CONTENT_TYPES):
-                        raise WebError("目标页面不是可读取的文本类型")
+                        raise WebError("Target page is not a readable text content type")
                     content_length = response.headers.get("content-length")
                     if content_length and int(content_length) > self.settings.web_max_bytes:
-                        raise WebError("目标页面超过大小限制")
+                        raise WebError("Target page exceeds size limit")
                     chunks: list[bytes] = []
                     total = 0
                     async for chunk in response.aiter_bytes():
                         total += len(chunk)
                         if total > self.settings.web_max_bytes:
-                            raise WebError("目标页面超过大小限制")
+                            raise WebError("Target page exceeds size limit")
                         chunks.append(chunk)
                     body = b"".join(chunks)
                     encoding = response.charset_encoding or "utf-8"
@@ -437,8 +441,8 @@ class WebService:
                         "cached": False,
                     }
             except httpx.HTTPError as exc:
-                raise WebError("目标页面抓取失败") from exc
-        raise WebError("重定向次数过多")
+                raise WebError("Failed to fetch target page") from exc
+        raise WebError("Too many redirects")
 
     # --------------------------------------------------------------------- cache
     def _cached(self, key: str) -> dict[str, Any] | None:

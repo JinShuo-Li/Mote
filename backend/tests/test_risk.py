@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
-from dot_agent.protocol import ActionSpec, ForegroundApp, NodeCenter, ScreenContext, UINode
-from dot_agent.risk import (
+from mote_agent.protocol import ActionSpec, ForegroundApp, NodeCenter, ScreenContext, UINode
+from mote_agent.risk import (
     RiskLevel,
     approval_expires_at,
     assess_action,

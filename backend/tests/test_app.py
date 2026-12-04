@@ -4,10 +4,10 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from dot_agent import __version__
-from dot_agent.config import Settings
-from dot_agent.main import create_app
-from dot_agent.memory import MemoryStore
+from mote_agent import __version__
+from mote_agent.config import Settings
+from mote_agent.main import create_app
+from mote_agent.memory import MemoryStore
 
 AUTH = {"Authorization": "Bearer secret-token"}
 
@@ -34,7 +34,7 @@ def test_status_requires_auth_and_reports_metrics(tmp_path):
     app = create_app(_settings(tmp_path))
     with TestClient(app) as client:
         assert client.get("/status").status_code == 401
-        response = client.get("/status", headers={**AUTH, "X-Dot-Device": "android-test"})
+        response = client.get("/status", headers={**AUTH, "X-Mote-Device": "android-test"})
         assert response.status_code == 200
         body = response.json()
         assert body["llm_configured"] is False
@@ -135,7 +135,7 @@ def test_history_is_scoped_to_conversation(tmp_path):
     asyncio.run(seed())
     app = create_app(_settings(tmp_path))
     with TestClient(app) as client:
-        headers = {**AUTH, "X-Dot-Device": "android-a"}
+        headers = {**AUTH, "X-Mote-Device": "android-a"}
         response = client.get("/history?conversation_id=conv-new", headers=headers)
         assert response.status_code == 200
         body = response.json()
@@ -192,6 +192,6 @@ def test_user_message_without_api_key_returns_error_reply(tmp_path):
                 reply = frame
                 break
         assert reply is not None
-        assert "模型服务暂时不可用" in reply["data"]["text"]
+        assert "Model service is temporarily unavailable" in reply["data"]["text"]
         assert reply["data"]["conversation_id"] == "conv-1"
         assert "agent_status" in types

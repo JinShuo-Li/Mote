@@ -3,16 +3,16 @@ from typing import Any
 
 import pytest
 
-from dot_agent.config import Settings
-from dot_agent.connection import (
+from mote_agent.config import Settings
+from mote_agent.connection import (
     ApprovalExpired,
     ApprovalTimeout,
     Connection,
     ConnectionClosed,
     ConnectionManager,
 )
-from dot_agent.protocol import ActionResultData, ActionSpec, HelloData
-from dot_agent.risk import RiskAssessment, RiskLevel
+from mote_agent.protocol import ActionResultData, ActionSpec, HelloData
+from mote_agent.risk import RiskAssessment, RiskLevel
 
 
 class FakeWebSocket:
@@ -194,7 +194,7 @@ async def test_cancel_agent_cancels_active_task(settings):
     assert await conn.cancel_agent() == 1
     assert task.cancelled()
     status = [frame for frame in ws.sent if frame["type"] == "agent_status"]
-    assert status[-1]["data"] == {"state": "idle", "detail": "已停止当前任务"}
+    assert status[-1]["data"] == {"state": "idle", "detail": "Stopped current task"}
     await manager.unbind(conn)
 
 

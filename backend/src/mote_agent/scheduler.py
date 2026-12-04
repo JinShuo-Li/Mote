@@ -16,9 +16,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from dot_agent.config import Settings
-from dot_agent.memory import MemoryStore, TaskRecord
-from dot_agent.protocol import new_message_id
+from mote_agent.config import Settings
+from mote_agent.memory import MemoryStore, TaskRecord
+from mote_agent.protocol import new_message_id
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ class TaskScheduler:
         try:
             self.timezone = ZoneInfo(settings.scheduler_timezone)
         except ZoneInfoNotFoundError as exc:
-            raise SchedulerError(f"未知时区：{settings.scheduler_timezone}") from exc
+            raise SchedulerError(f"Unknown timezone: {settings.scheduler_timezone}") from exc
         self._scheduler = AsyncIOScheduler(timezone=self.timezone)
         self.on_fire: TaskFireHandler | None = None
         self._started = False
@@ -93,17 +93,17 @@ class TaskScheduler:
         prompt = prompt.strip()
         name = name.strip() or prompt[:30]
         if not prompt:
-            raise SchedulerError("任务内容不能为空")
+            raise SchedulerError("Task prompt cannot be empty")
         timezone = timezone or self.settings.scheduler_timezone
         try:
             ZoneInfo(timezone)
             CronTrigger.from_crontab(cron, timezone=ZoneInfo(timezone))
         except (ValueError, ZoneInfoNotFoundError) as exc:
-            raise SchedulerError(f"cron 表达式或时区非法：{exc}") from exc
+            raise SchedulerError(f"Invalid cron expression or timezone: {exc}") from exc
 
         existing = await self.memory.list_tasks(device_id)
         if len(existing) >= MAX_TASKS_PER_DEVICE:
-            raise SchedulerError(f"每个设备最多 {MAX_TASKS_PER_DEVICE} 个定时任务")
+            raise SchedulerError(f"Maximum {MAX_TASKS_PER_DEVICE} scheduled tasks per device")
 
         task = TaskRecord(
             id=new_message_id("task"),

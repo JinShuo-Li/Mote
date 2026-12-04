@@ -1,12 +1,12 @@
 import pytest
 
-from dot_agent.config import Settings
-from dot_agent.connection import DeviceState
-from dot_agent.memory import MemoryStore, TaskRecord
-from dot_agent.pi_client import PiEngineError
-from dot_agent.pi_runtime import PiAgentRuntime
-from dot_agent.protocol import UserMessageData
-from dot_agent.scheduler import TaskScheduler
+from mote_agent.config import Settings
+from mote_agent.connection import DeviceState
+from mote_agent.memory import MemoryStore, TaskRecord
+from mote_agent.pi_client import PiEngineError
+from mote_agent.pi_runtime import PiAgentRuntime
+from mote_agent.protocol import UserMessageData
+from mote_agent.scheduler import TaskScheduler
 
 
 class DummyLLM:
@@ -67,7 +67,7 @@ async def env(tmp_path):
 
 async def test_pi_runtime_sends_policy_and_reply(env):
     runtime, pi, _, _ = env
-    state = DeviceState(device_id="dev")
+    state = DeviceState(device_id="dev", capabilities={"ui_actions": True})
     connection = FakeConnection(state)
 
     await runtime.handle_user_message(
@@ -85,7 +85,7 @@ async def test_pi_runtime_sends_policy_and_reply(env):
         "origin": "user_interactive",
     }
     assert payload["bridge_token"] == "bridge-token"
-    assert "服务端当前已禁用移动端 UI" not in payload["system_prompt"]
+    assert "UI automation control is disabled" not in payload["system_prompt"]
     replies = [data for kind, data in connection.events if kind == "agent_reply"]
     assert replies[0]["text"] == "你好，我是 Pi。"
 
@@ -95,9 +95,9 @@ async def test_pi_runtime_routine_is_read_only(env):
     task = TaskRecord(
         id="task-pi",
         device_id="dev",
-        name="早间简报",
+        name="Morning Briefing",
         cron="0 8 * * *",
-        prompt="汇总今天日程",
+        prompt="Summarize today's schedule",
         timezone="Asia/Shanghai",
         enabled=True,
         created_at="2026-12-03T00:00:00Z",
@@ -113,7 +113,7 @@ async def test_pi_runtime_routine_is_read_only(env):
         "web": False,
         "origin": "scheduled_routine",
     }
-    assert "只读模式" in payload["system_prompt"]
+    assert "Read-only mode" in payload["system_prompt"]
 
 
 async def test_pi_runtime_maps_engine_failure(env):
@@ -123,11 +123,11 @@ async def test_pi_runtime_maps_engine_failure(env):
     connection = FakeConnection(state)
 
     await runtime.handle_user_message(
-        connection, UserMessageData(text="你好", client_msg_id="c-pi-2")
+        connection, UserMessageData(text="Hello", client_msg_id="c-pi-2")
     )
 
     replies = [data for kind, data in connection.events if kind == "agent_reply"]
-    assert replies[0]["text"] == "模型服务暂时不可用，请稍后重试。"
+    assert replies[0]["text"] == "Model service is temporarily unavailable. Please try again later."
 
 
 async def test_pi_runtime_reports_network_timeout(env):
@@ -140,11 +140,14 @@ async def test_pi_runtime_reports_network_timeout(env):
     connection = FakeConnection(state)
 
     await runtime.handle_user_message(
-        connection, UserMessageData(text="你好", client_msg_id="c-pi-net")
+        connection, UserMessageData(text="Hello", client_msg_id="c-pi-net")
     )
 
     replies = [data for kind, data in connection.events if kind == "agent_reply"]
-    assert replies[0]["text"] == "连接模型服务超时，请检查树莓派网络后重试。"
+    assert replies[0]["text"] == (
+        "Connection to the model service timed out. "
+        "Please check the Raspberry Pi network and retry."
+    )
 
 
 async def test_pi_runtime_reports_engine_timeout(env):
@@ -154,8 +157,8 @@ async def test_pi_runtime_reports_engine_timeout(env):
     connection = FakeConnection(state)
 
     await runtime.handle_user_message(
-        connection, UserMessageData(text="你好", client_msg_id="c-pi-timeout")
+        connection, UserMessageData(text="Hello", client_msg_id="c-pi-timeout")
     )
 
     replies = [data for kind, data in connection.events if kind == "agent_reply"]
-    assert replies[0]["text"] == "模型响应超时了，请稍后再试一次。"
+    assert replies[0]["text"] == "The model response timed out. Please try again in a moment."

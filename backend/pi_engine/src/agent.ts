@@ -75,7 +75,7 @@ export async function runAgent(request: RunRequest): Promise<RunResult> {
     sessionId: request.request_id,
     identity: {
       attribution: {
-        name: "dot-agent",
+        name: "mote-agent",
         url: "https://github.com/JinShuo-Li/Mote",
       },
     },

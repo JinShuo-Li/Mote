@@ -1,5 +1,5 @@
 [Unit]
-Description=Dot Agent backend (FastAPI + WebSocket)
+Description=Mote Agent backend (FastAPI + WebSocket)
 Documentation=https://github.com/JinShuo-Li/Mote
 After=network-online.target
 Wants=network-online.target
@@ -8,11 +8,11 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-WorkingDirectory=%h/dot-agent/backend
-EnvironmentFile=%h/dot-agent/backend/.env
+WorkingDirectory=%h/mote-agent/backend
+EnvironmentFile=%h/mote-agent/backend/.env
 Environment=PYTHONUNBUFFERED=1
 Environment=PATH=%h/.local/node/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/dot-agent/backend/.venv/bin/uvicorn dot_agent.main:app --host 0.0.0.0 --port 8787 --no-access-log
+ExecStart=%h/mote-agent/backend/.venv/bin/uvicorn mote_agent.main:app --host 0.0.0.0 --port 8787 --no-access-log
 Restart=always
 RestartSec=3
 KillSignal=SIGINT
@@ -24,7 +24,7 @@ UMask=0077
 # Hardening: the service only needs to write its SQLite database.
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=%h/dot-agent/backend/data
+ReadWritePaths=%h/mote-agent/backend/data
 PrivateDevices=true
 ProtectKernelTunables=true
 ProtectKernelModules=true

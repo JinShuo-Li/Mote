@@ -146,7 +146,7 @@ const server = createServer(async (request, response) => {
 
 server.listen(PORT, HOST, () => {
   startedAt = Date.now();
-  console.log(`dot-agent pi engine listening on http://${HOST}:${PORT}`);
+  console.log(`mote-agent pi engine listening on http://${HOST}:${PORT}`);
 });
 
 function shutdown(signal: string): void {

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from dot_agent.protocol import (
+from mote_agent.protocol import (
     ActionResultData,
     ActionSpec,
     ProtocolError,
