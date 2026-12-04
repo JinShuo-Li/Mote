@@ -230,8 +230,14 @@ function createOrbWindow() {
       nodeIntegration: false,
     },
   });
-  orbWindow.setAlwaysOnTop(true, "floating");
+  orbWindow.setAlwaysOnTop(true, "screen-saver");
+  orbWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   orbWindow.loadFile(path.join(__dirname, "..", "renderer", "orb.html"));
+  orbWindow.once("ready-to-show", () => {
+    if (orbWindow && !orbWindow.isDestroyed()) {
+      orbWindow.showInactive();
+    }
+  });
   orbWindow.on("closed", () => {
     orbWindow = null;
   });
@@ -285,7 +291,7 @@ function toggleQuickWindow() {
         nodeIntegration: false,
       },
     });
-    quickWindow.setAlwaysOnTop(true, "floating");
+    quickWindow.setAlwaysOnTop(true, "screen-saver");
     quickWindow.loadFile(path.join(__dirname, "..", "renderer", "quick.html"));
     quickWindow.on("blur", () => {
       if (quickWindow && !quickWindow.isDestroyed() && quickWindow.isVisible()) {
