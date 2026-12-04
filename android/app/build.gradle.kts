@@ -16,12 +16,12 @@ val keystoreProperties = Properties().apply {
 
 /**
  * Build-machine settings live outside Git: `local.properties`, an optional
- * `dot.properties`, a Gradle property or an environment variable. This keeps
+ * `mote.properties`, a Gradle property or an environment variable. This keeps
  * the repo generic while a personal APK can ship with a useful default.
  */
 fun localSetting(key: String): String? {
     providers.gradleProperty(key).orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-    listOf(rootProject.file("local.properties"), rootProject.file("dot.properties")).forEach { file ->
+    listOf(rootProject.file("local.properties"), rootProject.file("mote.properties")).forEach { file ->
         if (file.exists()) {
             val value = Properties().apply { file.inputStream().use { load(it) } }
                 .getProperty(key)?.trim()
@@ -35,17 +35,17 @@ fun buildConfigString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 // Release builds default to an empty address so a distributed APK never
-// silently points at the author's machine; pass `-Pdot.defaultServerUrl=...`
-// or set `dot.defaultServerUrl` in local.properties for a personal build.
-val defaultServerUrl = localSetting("dot.defaultServerUrl").orEmpty()
+// silently points at the author's machine; pass `-Pmote.defaultServerUrl=...`
+// or set `mote.defaultServerUrl` in local.properties for a personal build.
+val defaultServerUrl = localSetting("mote.defaultServerUrl").orEmpty()
 
 android {
-    namespace = "com.dotagent.dot"
+    namespace = "com.moteagent.mote"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        applicationId = "com.dotagent.dot"
+        applicationId = "com.moteagent.mote"
         minSdk = 26
         targetSdk = 35
         versionCode = 4

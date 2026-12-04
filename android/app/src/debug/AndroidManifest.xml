@@ -2,19 +2,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
-            android:name=".debug.DotFixtureActivity"
+            android:name=".debug.MoteFixtureActivity"
             android:exported="true"
             android:label="Dot Fixture" />
         <receiver
-            android:name=".debug.DotDebugActionReceiver"
+            android:name=".debug.MoteDebugActionReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.dotagent.dot.DEBUG_ACTION" />
-                <action android:name="com.dotagent.dot.DEBUG_PUSH" />
-                <action android:name="com.dotagent.dot.DEBUG_APPROVAL" />
-                <action android:name="com.dotagent.dot.DEBUG_CONNECT" />
-                <action android:name="com.dotagent.dot.DEBUG_SEND" />
-                <action android:name="com.dotagent.dot.DEBUG_FEEDBACK" />
+                <action android:name="com.moteagent.mote.DEBUG_ACTION" />
+                <action android:name="com.moteagent.mote.DEBUG_PUSH" />
+                <action android:name="com.moteagent.mote.DEBUG_APPROVAL" />
+                <action android:name="com.moteagent.mote.DEBUG_CONNECT" />
+                <action android:name="com.moteagent.mote.DEBUG_SEND" />
+                <action android:name="com.moteagent.mote.DEBUG_FEEDBACK" />
             </intent-filter>
         </receiver>
     </application>

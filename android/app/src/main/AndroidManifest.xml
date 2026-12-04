@@ -16,9 +16,9 @@
         tools:node="remove" />
 
     <application
-        android:name=".DotApplication"
+        android:name=".MoteApplication"
         android:allowBackup="false"
-        android:icon="@drawable/ic_dot"
+        android:icon="@drawable/ic_mote"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Dot"
@@ -38,15 +38,15 @@
             android:exported="false"
             android:theme="@style/Theme.Dot.Transparent" />
         <service
-            android:name=".service.DotForegroundService"
+            android:name=".service.MoteForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
         <receiver
-            android:name=".service.DotReminderReceiver"
+            android:name=".service.MoteReminderReceiver"
             android:exported="false" />
         <service
-            android:name=".accessibility.DotAccessibilityService"
+            android:name=".accessibility.MoteAccessibilityService"
             android:exported="false"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
@@ -55,7 +55,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.accessibilityservice"
-                android:resource="@xml/dot_accessibility_service" />
+                android:resource="@xml/mote_accessibility_service" />
         </service>
     </application>
 </manifest>

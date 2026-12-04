@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Dot"
+rootProject.name = "Mote"
 include(":app")
