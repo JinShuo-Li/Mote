@@ -36,7 +36,7 @@ let lastForegroundApp = null;
 let lastSentScreenId = "";
 let screenTimer = null;
 let dragOrigin = null;
-let lastQuickShownAt = 0;
+let lastQuickToggleAt = 0;
 
 function circleShape(diameter) {
   const r = diameter / 2;
@@ -260,8 +260,6 @@ function createOrbWindow() {
     alwaysOnTop: true,
     skipTaskbar: true,
     resizable: false,
-    maximizable: false,
-    minimizable: false,
     hasShadow: false,
     focusable: false,
     show: false,
@@ -271,7 +269,6 @@ function createOrbWindow() {
       nodeIntegration: false,
     },
   });
-  orbWindow.setMenuBarVisibility(false);
   orbWindow.setAlwaysOnTop(true, "screen-saver");
   orbWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   orbWindow.setShape(circleShape(56));
@@ -312,57 +309,58 @@ function positionQuickWindow() {
   quickWindow.setBounds({ x, y, width: w, height: h });
 }
 
+function ensureQuickWindow() {
+  if (quickWindow && !quickWindow.isDestroyed()) return quickWindow;
+  quickWindow = new BrowserWindow({
+    width: 410,
+    height: 540,
+    frame: false,
+    transparent: true,
+    backgroundColor: "#00000000",
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  quickWindow.setAlwaysOnTop(true, "screen-saver");
+  quickWindow.loadFile(path.join(__dirname, "..", "renderer", "quick.html"));
+  quickWindow.on("blur", () => {
+    if (Date.now() - lastQuickToggleAt < 350) return;
+    if (orbWindow && !orbWindow.isDestroyed()) {
+      const ob = orbWindow.getBounds();
+      const pt = screen.getCursorScreenPoint();
+      if (pt.x >= ob.x && pt.x <= ob.x + ob.width && pt.y >= ob.y && pt.y <= ob.y + ob.height) {
+        return;
+      }
+    }
+    if (quickWindow && !quickWindow.isDestroyed() && quickWindow.isVisible()) {
+      quickWindow.hide();
+      broadcastState();
+    }
+  });
+  quickWindow.on("closed", () => {
+    quickWindow = null;
+  });
+  return quickWindow;
+}
+
 function toggleQuickWindow() {
-  if (quickWindow && !quickWindow.isDestroyed() && quickWindow.isVisible()) {
-    quickWindow.hide();
+  lastQuickToggleAt = Date.now();
+  const win = ensureQuickWindow();
+  if (win.isVisible()) {
+    win.hide();
     broadcastState();
     return;
   }
-  if (!quickWindow || quickWindow.isDestroyed()) {
-    quickWindow = new BrowserWindow({
-      width: 410,
-      height: 540,
-      frame: false,
-      transparent: true,
-      backgroundColor: "#00000000",
-      alwaysOnTop: true,
-      skipTaskbar: true,
-      resizable: false,
-      hasShadow: false,
-      show: false,
-      webPreferences: {
-        preload: path.join(__dirname, "preload.js"),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    quickWindow.setMenuBarVisibility(false);
-    quickWindow.setAlwaysOnTop(true, "screen-saver");
-    quickWindow.loadFile(path.join(__dirname, "..", "renderer", "quick.html"));
-    quickWindow.on("blur", () => {
-      if (Date.now() - lastQuickShownAt < 300) return;
-      if (quickWindow && !quickWindow.isDestroyed() && quickWindow.isVisible()) {
-        quickWindow.hide();
-        broadcastState();
-      }
-    });
-    quickWindow.on("closed", () => {
-      quickWindow = null;
-    });
-    quickWindow.once("ready-to-show", () => {
-      positionQuickWindow();
-      lastQuickShownAt = Date.now();
-      quickWindow.show();
-      quickWindow.focus();
-      unread = false;
-      broadcastState();
-    });
-    return;
-  }
   positionQuickWindow();
-  lastQuickShownAt = Date.now();
-  quickWindow.show();
-  quickWindow.focus();
+  win.show();
+  win.focus();
   unread = false;
   broadcastState();
 }
@@ -720,6 +718,7 @@ app.whenReady().then(() => {
 
   createMainWindow();
   createOrbWindow();
+  ensureQuickWindow();
 
   const cfg = store.getSettings();
   if (cfg.serverUrl && cfg.authToken) {
